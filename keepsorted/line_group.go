@@ -215,7 +215,105 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 	if !commentRange.empty() || !lineRange.empty() {
 		finishGroup()
 	}
+	if metadata.opts.Group && metadata.opts.GroupStartRegex == nil && metadata.opts.GroupEndRegex == nil {
+		groups = mergeSplitStrings(groups)
+	}
 	return groups
+}
+
+// mergeSplitStrings keeps a string that's split over multiple lines together
+// in a list of comma-separated elements.
+//
+// Formatters split long strings into adjacent string literals, which C, C++,
+// Objective-C, and Python concatenate. Unlike other continuation lines, they
+// aren't indented, so they don't end up in the same line group:
+//
+//	"aaa",
+//	"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+//	"cccccccccccccccccccccccccccccccc",
+//	"ddd",
+//
+// Sorting those lines separately would change the elements of the list. So a
+// line group whose last line is only a quoted string, without a comma, is
+// merged with the next line group if that one starts with a quoted string (and
+// has no comments of its own). Only plain strings in double or single quotes
+// count, without prefixes or triple quotes. The groups are only merged if the
+// result would be a list of comma-separated elements, like the ones
+// handleTrailingComma handles.
+func mergeSplitStrings(groups []*lineGroup) []*lineGroup {
+	merged := make([]*lineGroup, 0, len(groups))
+	for i := 0; i < len(groups); {
+		j := i + 1
+		for j < len(groups) && len(groups[j].comment) == 0 && groups[j].startsWithString() && groups[j-1].endsWithOnlyString() {
+			j++
+		}
+		lg := groups[i]
+		if j > i+1 {
+			cp := *lg
+			cp.lines = slices.Clone(lg.lines)
+			for _, next := range groups[i+1 : j] {
+				cp.lines = append(cp.lines, next.lines...)
+			}
+			lg = &cp
+		}
+		merged = append(merged, lg)
+		i = j
+	}
+	if len(merged) == len(groups) {
+		return groups
+	}
+
+	// Every element with code except the last must end with a comma, and at
+	// least one must.
+	var elems []*lineGroup
+	for _, lg := range merged {
+		if lg.hasCode() {
+			elems = append(elems, lg)
+		}
+	}
+	n := len(elems)
+	if n == 0 || !allHaveTrailingComma(elems[:n-1]) || (n == 1 && !elems[0].hasTrailingComma()) {
+		return groups
+	}
+	return merged
+}
+
+// startsWithString reports whether the first line of lg starts with a plain
+// quoted string: one in double or single quotes, without a prefix or triple
+// quotes.
+func (lg *lineGroup) startsWithString() bool {
+	if len(lg.lines) == 0 {
+		return false
+	}
+	q := findQuote(strings.TrimLeftFunc(lg.lines[0], unicode.IsSpace), 0)
+	return q == `"` || q == "'"
+}
+
+// endsWithOnlyString reports whether the code on the last code line of lg is
+// only a plain quoted string, ignoring any trailing comment, and lg doesn't end
+// inside a block comment or quoted string.
+func (lg *lineGroup) endsWithOnlyString() bool {
+	_, code, _ := lg.lastCodeLine()
+	s := strings.TrimLeftFunc(code, unicode.IsSpace)
+	if q := findQuote(s, 0); q != `"` && q != "'" {
+		return false
+	}
+	// The first unescaped closing quote must be the last character.
+	closed := false
+	for i := 1; i < len(s); i++ {
+		if s[i] == s[0] && !isEscaped(s, i) {
+			closed = i == len(s)-1
+			break
+		}
+	}
+	if !closed {
+		return false
+	}
+	cs := newCodeScanner(lg.opts.commentMarker)
+	for _, line := range lg.lines {
+		cs.scan(line, func(int, rune, bool) {})
+	}
+	return !cs.inBlockComment && cs.expectedQuote == ""
 }
 
 // calculateIndents precalculates the indentation for each line.

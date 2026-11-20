@@ -1195,3 +1195,43 @@ marker as the start directive.
 </td>
 </tr>
 </table>
+
+### How does keep-sorted handle long strings that a formatter splits over multiple lines?
+
+Formatters like clang-format split long string literals into adjacent string
+literals on separate lines. keep-sorted keeps a line together with the lines
+indented under it, but formatters don't indent these continuation lines. So in a
+list of comma-separated elements, keep-sorted keeps a line that's only a quoted
+string (without a comma) together with the next line if that line starts with a
+quoted string, so the split string stays one element. Sorting the lines
+separately would move `"11111111111111111",` to the top, turning one element
+into two. This only works for plain strings in double or single quotes, not for
+strings with a prefix (like `u8"…"` or `f"…"`) or in triple quotes, and only
+with `group=yes` (the default).
+
+<table border="0">
+<tr>
+<td>
+
+```
+"mmm",
+"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+"11111111111111111",
+"aaa",
+```
+
+</td>
+<td>
+
+```
+// keep-sorted start
+"aaa",
+"mmm",
+"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+"11111111111111111",
+// keep-sorted end
+```
+
+</td>
+</tr>
+</table>
