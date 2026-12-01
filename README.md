@@ -137,6 +137,13 @@ bar = [
    keep-sorted --mode lint --allow-no-files [file1] [file2] ...
    ```
 
+   Use `--mode` to control what keep-sorted outputs:
+   - `fix` (default): modifies files in place (or writes to stdout for `-`).
+   - `lint`: prints findings in JSON format to stdout and exits non-zero if any
+     are found.
+   - `diff`: prints a unified diff to stdout without modifying files and exits
+     non-zero if any changes or warnings are found.
+
 #### pre-commit
 
 You can run keep-sorted automatically by adding this repository to your
