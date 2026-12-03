@@ -80,6 +80,34 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 	// nestedBlocks by nesting level. nestedBlocks[0] is the slice of blocks that
 	// are nested under the current top-level block.
 	var nestedBlocks [][]block
+	// addBlocks adds finished blocks that have the given depth.
+	addBlocks := func(depth int, bs ...block) {
+		if depth == 0 {
+			// Top-level blocks get returned.
+			// Nested blocks are returned via their top-level block.
+			blocks = append(blocks, bs...)
+			return
+		}
+		// Otherwise, the blocks appear to be nested. Add them to nestedBlocks.
+		for len(nestedBlocks) < depth {
+			nestedBlocks = append(nestedBlocks, nil)
+		}
+		nestedBlocks[depth-1] = append(nestedBlocks[depth-1], bs...)
+	}
+	// splitsNestedBlock reports whether ls, lines that skip_lines skips at the
+	// start or end of a block, hold only part of a nested block. The directives
+	// inside a block always pair up, so counting them is enough.
+	splitsNestedBlock := func(ls []string) bool {
+		var unmatched int
+		for _, l := range ls {
+			if strings.Contains(l, f.startDirective) {
+				unmatched++
+			} else if strings.Contains(l, f.endDirective) {
+				unmatched--
+			}
+		}
+		return unmatched != 0
+	}
 	for i, l := range lines {
 		if strings.Contains(l, f.startDirective) {
 			starts = append(starts, startLine{i, l})
@@ -114,29 +142,9 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 				warnings = append(warnings, finding(filename, start.index+offset, start.index+offset, warn.Error()))
 			}
 
-			start.index += opts.startOffset()
-			endIndex += opts.endOffset()
-			if start.index >= endIndex {
-				warnings = append(warnings, finding(filename, start.index-opts.startOffset()+offset, endIndex-opts.endOffset()+offset,
-					fmt.Sprintf("block start is at or after end, possibly due to skip_lines [%d+%d,%d-%d]",
-						start.index-opts.startOffset()+offset, opts.startOffset(), endIndex-opts.endOffset()+offset, -opts.endOffset())),
-				)
-				continue
-			}
-
 			// Top-level keep-sorted directives have depth 0. Nested keep-sorted
 			// directives will have depth >= 1 based on how deep it is.
 			depth := len(starts)
-			block := block{
-				metadata: blockMetadata{
-					startDirective: f.startDirective,
-					endDirective:   f.endDirective,
-					opts:           opts,
-				},
-				start: start.index + offset,
-				end:   endIndex + offset,
-				lines: lines[start.index+1 : endIndex],
-			}
 			// For example, consider depth=0:
 			// If we just finished a top-level block and there are first-level nested
 			// blocks present, we need to remove those from nestedBlocks and include
@@ -146,21 +154,60 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 			// At depth m=n-1, the length of nestedBlocks will initially be n=m+1 (the assertion from above)
 			// and then we trim that down to be length m when we add the nested blocks
 			// to the current block.
+			var nested []block
 			if len(nestedBlocks) == depth+1 {
-				block.nestedBlocks = nestedBlocks[depth]
+				nested = nestedBlocks[depth]
 				nestedBlocks = nestedBlocks[0:depth]
 			}
-			if depth == 0 {
-				// Top-level blocks get returned.
-				// Nested blocks are returned via their top-level block.
-				blocks = append(blocks, block)
-			} else {
-				// Otherwise, the current block appears to be nested. Add it to nestedBlocks.
-				for len(nestedBlocks) < depth {
-					nestedBlocks = append(nestedBlocks, nil)
-				}
-				nestedBlocks[depth-1] = append(nestedBlocks[depth-1], block)
+
+			start.index += opts.startOffset()
+			endIndex += opts.endOffset()
+			if start.index >= endIndex {
+				warnings = append(warnings, finding(filename, start.index-opts.startOffset()+offset, endIndex-opts.endOffset()+offset,
+					fmt.Sprintf("block start is at or after end, possibly due to skip_lines [%d+%d,%d-%d]",
+						start.index-opts.startOffset()+offset, opts.startOffset(), endIndex-opts.endOffset()+offset, -opts.endOffset())),
+				)
+				// This block won't be sorted, but its nested blocks still are.
+				addBlocks(depth, nested...)
+				continue
 			}
+			if splitsNestedBlock(lines[start.index-opts.startOffset()+1:start.index+1]) || splitsNestedBlock(lines[endIndex:endIndex-opts.endOffset()]) {
+				warnings = append(warnings, finding(filename, start.index-opts.startOffset()+offset, endIndex-opts.endOffset()+offset,
+					fmt.Sprintf("skip_lines [%d+%d,%d-%d] skips part of a nested block, so this block is not sorted",
+						start.index-opts.startOffset()+offset, opts.startOffset(), endIndex-opts.endOffset()+offset, -opts.endOffset())),
+				)
+				// This block won't be sorted, but its nested blocks still are.
+				addBlocks(depth, nested...)
+				continue
+			}
+
+			// Nested blocks in the lines that skip_lines skips aren't part of this
+			// block, but they're still sorted on their own, before or after this block.
+			var before, inside, after []block
+			for _, n := range nested {
+				switch {
+				case n.start < start.index+offset:
+					before = append(before, n)
+				case n.start >= endIndex+offset:
+					after = append(after, n)
+				default:
+					inside = append(inside, n)
+				}
+			}
+			block := block{
+				metadata: blockMetadata{
+					startDirective: f.startDirective,
+					endDirective:   f.endDirective,
+					opts:           opts,
+				},
+				start:        start.index + offset,
+				end:          endIndex + offset,
+				lines:        lines[start.index+1 : endIndex],
+				nestedBlocks: inside,
+			}
+			addBlocks(depth, before...)
+			addBlocks(depth, block)
+			addBlocks(depth, after...)
 			// Invariant: len(nestedBlocks) == depth
 		}
 	}

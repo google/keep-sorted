@@ -68,3 +68,69 @@ Skip lines with group_prefixes indented:
     | crested      |
     : bobwhite     |
 // keep-sorted-test end
+
+Skipping lines that contain a whole nested block:
+// keep-sorted-test start skip_lines=4
+  // keep-sorted-test start
+  a
+  b
+  // keep-sorted-test end
+y
+z
+// keep-sorted-test end
+
+Skipping lines at the end that contain a whole nested block:
+// keep-sorted-test start skip_lines=-4
+y
+z
+  // keep-sorted-test start
+  a
+  b
+  // keep-sorted-test end
+// keep-sorted-test end
+
+Skipping lines that contain a whole nested block, inside another block:
+// keep-sorted-test start
+- w
+- x
+  // keep-sorted-test start skip_lines=4
+    // keep-sorted-test start
+    a
+    b
+    // keep-sorted-test end
+  y
+  z
+  // keep-sorted-test end
+// keep-sorted-test end
+
+Skipping part of a nested block causes warning:
+// keep-sorted-test start skip_lines=2
+  // keep-sorted-test start
+  a
+  b
+  // keep-sorted-test end
+z
+y
+// keep-sorted-test end
+
+Skipping part of a nested block at the end causes warning:
+// keep-sorted-test start skip_lines=-2
+z
+y
+  // keep-sorted-test start
+  a
+  b
+  // keep-sorted-test end
+// keep-sorted-test end
+
+Number of skipped lines is greater than block size, but the nested block is still sorted:
+// keep-sorted-test start skip_lines=10
+  // keep-sorted-test start
+  a
+  b
+  // keep-sorted-test end
+// keep-sorted-test end
+// keep-sorted-test start
+c
+d
+// keep-sorted-test end
