@@ -1021,6 +1021,26 @@ YAML [flow sequence](https://yaml.org/spec/1.2.2/#flow-sequences).
 
 This works for all options that accept multiple values.
 
+For `by_regex`, a simple pattern like `by_regex=\w+` can also be written as
+`by_regex=['\w+']`. In a YAML single-quoted string, double quotes, commas,
+and backslashes are passed through to RE2. Write two single quotes (`''`) for
+a literal single quote.
+
+For example, these patterns sort by the quoted value and then by the quoted key:
+
+```text
+# keep-sorted start by_regex=['= "([^"]{4,})",', '^\["([^"]+)"\]']
+["ink"] = "Dark blue",
+["ocean"] = "Dark blue",
+["leaf"] = "Forest green",
+# keep-sorted end
+```
+
+The first pattern captures values with at least four characters. The comma
+in `{4,}` and the comma after the closing double quote belong to that pattern.
+The comma between the two single-quoted strings separates the patterns. The
+second pattern captures the key, with `\[` and `\]` matching literal brackets.
+
 ## FAQ
 
 ### How does keep-sorted handle whitespace?
