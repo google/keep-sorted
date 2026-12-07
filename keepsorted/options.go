@@ -174,7 +174,7 @@ var (
 		AllowYAMLLists:   true,
 		Group:            true,
 		StickyComments:   true,
-		StickyPrefixes:   nil, // Will be populated with the comment marker of the start directive.
+		StickyPrefixes:   nil, // Populated from the start directive's comment marker (see setCommentMarker).
 		Order:            OrderAsc,
 		CaseSensitive:    true,
 		RemoveDuplicates: DuplicateResolutionTrue,
@@ -369,6 +369,11 @@ func (opts *blockOptions) setCommentMarker(marker string) {
 			opts.StickyPrefixes = make(map[string]bool)
 		}
 		opts.StickyPrefixes[marker] = true
+		if marker == "/*" {
+			// Languages with /* block comments also commonly use // line comments
+			// (including /// doc comments).
+			opts.StickyPrefixes["//"] = true
+		}
 	}
 }
 

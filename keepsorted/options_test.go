@@ -64,6 +64,17 @@ func TestBlockOptions(t *testing.T) {
 			},
 		},
 		{
+			name:          "StickyComments_BlockComment",
+			commentMarker: "/*",
+			in:            "sticky_comments=yes",
+
+			want: blockOptions{
+				StickyComments: true,
+				StickyPrefixes: map[string]bool{"/*": true, "//": true},
+				commentMarker:  "/*",
+			},
+		},
+		{
 			name: "SimpleSwitch",
 			in:   "group=yes",
 

@@ -51,6 +51,25 @@ Slash-star-style comments:
 3
 /* keep-sorted-test end */
 
+Slash-star-style directive with slash-slash comments:
+/* keep-sorted-test start */
+2
+// comment on 1
+1
+/// multi-line
+/// doc comment on 3
+3
+/* keep-sorted-test end */
+
+Slash-star-style directive with non-sticky comments:
+/* keep-sorted-test start sticky_comments=no */
+2
+// comment
+1
+/// doc comment
+3
+/* keep-sorted-test end */
+
 Dash-dash-style comments:
 -- keep-sorted-test start
 2

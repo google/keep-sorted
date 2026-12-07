@@ -170,6 +170,31 @@ baz
 foo
 // keep-sorted-test end`,
 		},
+		{
+			name: "BlockCommentDirectiveWithMarkdownDocComments",
+
+			in: `
+/* keep-sorted-test start sticky_comments=yes group_start_regex=^@ */
+/// Doc for bravo.
+@Bravo
+void bravo() {}
+/// Multi-line
+/// doc for alpha.
+@Alpha
+void alpha() {}
+/* keep-sorted-test end */`,
+
+			want: `
+/* keep-sorted-test start sticky_comments=yes group_start_regex=^@ */
+/// Multi-line
+/// doc for alpha.
+@Alpha
+void alpha() {}
+/// Doc for bravo.
+@Bravo
+void bravo() {}
+/* keep-sorted-test end */`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			initZerolog(t)
