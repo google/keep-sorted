@@ -350,8 +350,10 @@ ghi + jkl;
 Comments embedded within the sorted block are made to stick with their
 successor. The comment lines must start with the same comment marker as the
 keep-sorted instruction itself (e.g. `#` in the case below). keep-sorted
-will recognize `//`, `/*`, `#`, `--`, `;`, and `<!--` as comment markers, for
-any other kinds of comments, use `sticky_prefixes`.
+will recognize `//`, `/*`, `#`, `--`, `;`, and `<!--` as comment markers; when
+the keep-sorted instruction starts with `/*`, `//` comments (including `///`
+doc comments) are also treated as sticky. For any other kinds of comments, use
+`sticky_prefixes`.
 
 This special handling can be disabled by specifying the parameter
 `sticky_comments=no`:
