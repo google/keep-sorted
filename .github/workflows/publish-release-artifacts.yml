@@ -25,6 +25,10 @@ jobs:
             goos: windows
             goarch: amd64
             extension: .exe
+          - os: windows-latest
+            goos: windows
+            goarch: arm64
+            extension: .exe
 
     runs-on: ${{matrix.os}}
 
