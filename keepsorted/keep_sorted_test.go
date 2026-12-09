@@ -1739,6 +1739,103 @@ func TestLineGrouping(t *testing.T) {
 			},
 		},
 		{
+			name: "Block_BlockCommentFollowedByCode",
+			opts: func() blockOptions {
+				opts := blockOptions{
+					Block: true,
+				}
+				opts.setCommentMarker("/*")
+				return opts
+			}(),
+
+			want: []lineGroupContent{
+				{lines: []string{
+					"{zzz /*e*/},",
+				}},
+				{lines: []string{
+					"{bbb /*e*/},",
+				}},
+			},
+		},
+		{
+			name: "Block_BlockCommentSpanningLines",
+			opts: func() blockOptions {
+				opts := blockOptions{
+					Block: true,
+				}
+				opts.setCommentMarker("/*")
+				return opts
+			}(),
+
+			want: []lineGroupContent{
+				{lines: []string{
+					"foo( /* )",
+					"( */ bar)",
+				}},
+				{lines: []string{
+					"baz",
+				}},
+			},
+		},
+		{
+			name: "Block_BlockCommentWithoutSpace",
+			opts: func() blockOptions {
+				opts := blockOptions{
+					Block: true,
+				}
+				opts.setCommentMarker("/*")
+				return opts
+			}(),
+
+			want: []lineGroupContent{
+				{lines: []string{
+					"{zzz/*)*/},",
+				}},
+				{lines: []string{
+					"{bbb},",
+				}},
+			},
+		},
+		{
+			name: "Block_HTMLCommentFollowedByCode",
+			opts: func() blockOptions {
+				opts := blockOptions{
+					Block: true,
+				}
+				opts.setCommentMarker("<!--")
+				return opts
+			}(),
+
+			want: []lineGroupContent{
+				{lines: []string{
+					"(zzz <!-- ) -->),",
+				}},
+				{lines: []string{
+					"(bbb),",
+				}},
+			},
+		},
+		{
+			name: "Block_UnclosedBlockCommentContinuesBlock",
+			opts: func() blockOptions {
+				opts := blockOptions{
+					Block: true,
+				}
+				opts.setCommentMarker("/*")
+				return opts
+			}(),
+
+			want: []lineGroupContent{
+				{lines: []string{
+					"foo /* (",
+					") */",
+				}},
+				{lines: []string{
+					"baz",
+				}},
+			},
+		},
+		{
 			name: "Block_TripleQuotes",
 			opts: blockOptions{
 				Block: true,
@@ -1769,6 +1866,63 @@ func TestLineGrouping(t *testing.T) {
 			}
 			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(lineGroupContent{})); diff != "" {
 				t.Errorf("groupLines mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestCodeScanner(t *testing.T) {
+	// Each want string has one character for each byte of the line: 'c' for
+	// code, 'q' for a quoted string, and '.' for a comment.
+	for _, tc := range []struct {
+		name   string
+		marker string
+		lines  []string
+		want   []string
+	}{
+		{
+			name:   "LineComment",
+			marker: "//",
+			lines:  []string{`a "b//" // c`},
+			want:   []string{"ccqqqqqc...."},
+		},
+		{
+			name:   "BlockCommentFollowedByCode",
+			marker: "/*",
+			lines:  []string{`x /* "y */ z`},
+			want:   []string{"cc........cc"},
+		},
+		{
+			name:   "BlockCommentSpanningLines",
+			marker: "<!--",
+			lines:  []string{"a <!-- b", "c --> d"},
+			want:   []string{"cc......", ".....cc"},
+		},
+		{
+			name:   "MultibyteAndInvalidUTF8InStringSpanningLines",
+			marker: "#",
+			lines:  []string{"ą'x", "\xff' # z"},
+			want:   []string{"ccqq", "qqc..."},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := newCodeScanner(tc.marker)
+			var got []string
+			for _, line := range tc.lines {
+				mask := []byte(strings.Repeat(".", len(line)))
+				cs.scan(line, func(i int, c string, quoted bool) {
+					m := byte('c')
+					if quoted {
+						m = 'q'
+					}
+					for k := range len(c) {
+						mask[i+k] = m
+					}
+				})
+				got = append(got, string(mask))
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("scan mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
