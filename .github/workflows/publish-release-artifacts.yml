@@ -105,6 +105,8 @@ jobs:
               --quiet
           done
 
+      # Note: OSS Exit Gate does not replace assets already attached to a release.
+      # Before re-running a failed workflow, delete any existing assets on the release.
       - name: Stage release artifacts and trigger OSS Exit Gate
         run: |
           set -euo pipefail
