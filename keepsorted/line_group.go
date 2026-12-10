@@ -302,12 +302,12 @@ func slice(s []string, r indexRange) []string {
 
 var (
 	braces = []struct {
-		open  string
-		close string
+		open  rune
+		close rune
 	}{
-		{"{", "}"},
-		{"[", "]"},
-		{"(", ")"},
+		{'{', '}'},
+		{'[', ']'},
+		{'(', ')'},
 	}
 	quotes = []string{
 		`"""`, `'''`, "```",
@@ -324,7 +324,7 @@ var (
 // codeBlock is a helper struct that let us try to understand if a section of
 // code expects more lines to be "complete".
 type codeBlock struct {
-	braceCounts map[string]int
+	braceCounts map[rune]int
 	scanner     codeScanner
 }
 
@@ -352,19 +352,19 @@ func (cb *codeBlock) expectsContinuation() bool {
 // append the given line to this codeblock, and update expectsContinuation appropriately.
 func (cb *codeBlock) append(s string, opts blockOptions) {
 	if cb.braceCounts == nil {
-		cb.braceCounts = make(map[string]int)
+		cb.braceCounts = make(map[rune]int)
 		cb.scanner = newCodeScanner(opts.commentMarker)
 	}
 
-	cb.scanner.scan(s, func(_ int, c string, quoted bool) {
+	cb.scanner.scan(s, func(_ int, r rune, quoted bool) {
 		if quoted {
 			return
 		}
 		for _, b := range braces {
-			if c == b.open {
+			if r == b.open {
 				cb.braceCounts[b.open]++
 			}
-			if c == b.close {
+			if r == b.close {
 				cb.braceCounts[b.close]++
 			}
 		}
@@ -387,14 +387,14 @@ func newCodeScanner(commentMarker string) codeScanner {
 	return codeScanner{marker: commentMarker, closer: closingCommentMarkers[commentMarker]}
 }
 
-// scan calls f with each character c of line that isn't part of a comment, and
-// the byte index i where c starts. c holds one rune (or one byte, if line isn't
-// valid UTF-8). quoted reports whether c is part of a quoted string, including
-// its quotes.
+// scan calls f with each rune r of line that isn't part of a comment, and the
+// byte index i where r starts, like a range loop over line would. quoted
+// reports whether r is inside a quoted string or is one of the quotes around
+// it.
 //
 // keep-sorted doesn't know the block's language, so a comment marker outside a
 // quoted string always starts a comment, as it does in most languages.
-func (cs *codeScanner) scan(line string, f func(i int, c string, quoted bool)) {
+func (cs *codeScanner) scan(line string, f func(i int, r rune, quoted bool)) {
 	for i := 0; i < len(line); {
 		if cs.inBlockComment {
 			j := strings.Index(line[i:], cs.closer)
@@ -417,7 +417,7 @@ func (cs *codeScanner) scan(line string, f func(i int, c string, quoted bool)) {
 		if q := findQuote(line, i); q != "" && (cs.expectedQuote == "" || q == cs.expectedQuote) {
 			// q opens or closes a quoted string. Quotes are ASCII.
 			for k := range len(q) {
-				f(i+k, q[k:k+1], true)
+				f(i+k, rune(q[k]), true)
 			}
 			if cs.expectedQuote == "" {
 				cs.expectedQuote = q
@@ -427,8 +427,8 @@ func (cs *codeScanner) scan(line string, f func(i int, c string, quoted bool)) {
 			i += len(q)
 			continue
 		}
-		_, size := utf8.DecodeRuneInString(line[i:])
-		f(i, line[i:i+size], cs.expectedQuote != "")
+		r, size := utf8.DecodeRuneInString(line[i:])
+		f(i, r, cs.expectedQuote != "")
 		i += size
 	}
 }

@@ -17,6 +17,7 @@ package keepsorted
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -1910,12 +1911,13 @@ func TestCodeScanner(t *testing.T) {
 			var got []string
 			for _, line := range tc.lines {
 				mask := []byte(strings.Repeat(".", len(line)))
-				cs.scan(line, func(i int, c string, quoted bool) {
+				cs.scan(line, func(i int, _ rune, quoted bool) {
 					m := byte('c')
 					if quoted {
 						m = 'q'
 					}
-					for k := range len(c) {
+					_, size := utf8.DecodeRuneInString(line[i:])
+					for k := range size {
 						mask[i+k] = m
 					}
 				})
