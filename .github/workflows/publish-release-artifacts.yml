@@ -4,8 +4,15 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-release-artifacts
+  cancel-in-progress: false
+
 jobs:
-  build-and-upload:
+  build:
     strategy:
       matrix:
         include:
@@ -30,14 +37,13 @@ jobs:
             goarch: arm64
             extension: .exe
 
-    runs-on: ${{matrix.os}}
-
-    permissions:
-      contents: write
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@be3c94b385c4f180051c996d336f57a34c397495 # v3.6.1
@@ -45,20 +51,76 @@ jobs:
           go-version: "1.23"
 
       - name: Build
-        run: go build -v -o keep-sorted${{matrix.extension}} .
+        run: go build -v -o keep-sorted_${{ matrix.goos }}_${{ matrix.goarch }}${{ matrix.extension }} .
         env:
-          GOOS: ${{matrix.goos}}
-          GOARCH: ${{matrix.goarch}}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
 
       - name: Test
         run: go test -v ./...
 
-      - name: Upload Artifacts to Release
+      - name: Upload built binary artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: keep-sorted-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: keep-sorted_*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.repository == 'google/keep-sorted'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download all built binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Authenticate to Google Cloud (OSS Exit Gate)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: "projects/305452601764/locations/global/workloadIdentityPools/builders/providers/github"
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Clean up stale releases from staging repo
         run: |
-          echo Uploading ${{matrix.goos}}_${{matrix.goarch}} artifact for ${GITHUB_REF_NAME}
-          mv keep-sorted${{matrix.extension}} keep-sorted_${{matrix.goos}}_${{matrix.goarch}}${{matrix.extension}}
-          gh release upload ${GITHUB_REF_NAME} keep-sorted_${{matrix.goos}}_${{matrix.goarch}}${{matrix.extension}} --clobber
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
+          set -euo pipefail
+          packages=$(gcloud artifacts packages list \
+            --project="oss-exit-gate-prod" \
+            --location="us" \
+            --repository="keep-sorted--githubreleases" \
+            --format="value(name)")
+          for pkg in ${packages}; do
+            gcloud artifacts packages delete "${pkg}" \
+              --project="oss-exit-gate-prod" \
+              --location="us" \
+              --repository="keep-sorted--githubreleases" \
+              --quiet
+          done
+
+      # Note: OSS Exit Gate does not replace assets already attached to a release.
+      # Before re-running a failed workflow, delete any existing assets on the release.
+      - name: Stage release artifacts and trigger OSS Exit Gate
+        run: |
+          set -euo pipefail
+          MANIFEST_FILE="${RUNNER_TEMP}/manifest-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+          gcloud artifacts generic upload \
+            --project=oss-exit-gate-prod \
+            --repository=keep-sorted--githubreleases \
+            --location=us \
+            --package=keep-sorted \
+            --version="${GITHUB_REF_NAME#v}" \
+            --source-directory=dist
+          jq -n --arg tag "${GITHUB_REF_NAME}" '{
+            publish_all: true,
+            registry_config: {github_releases: {name: $tag, tag: $tag}}
+          }' > "${MANIFEST_FILE}"
+          gcloud storage cp "${MANIFEST_FILE}" \
+            "gs://oss-exit-gate-prod-projects-bucket/keep-sorted/githubreleases/manifests/manifest-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
