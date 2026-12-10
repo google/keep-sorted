@@ -501,37 +501,45 @@ func (lg *lineGroup) lastCodeLine() (index int, code, tail string) {
 
 // hasTrailingComma reports whether the last code line of lg ends with a comma,
 // ignoring any trailing comment.
+//
+// A comma followed only by whitespace, like `a, `, doesn't count: removing the
+// comma from `a, ` and from `a ,` gives the same line, so the comma couldn't be
+// put back where it was.
 func (lg *lineGroup) hasTrailingComma() bool {
-	_, code, _ := lg.lastCodeLine()
-	return strings.HasSuffix(code, ",")
+	_, code, tail := lg.lastCodeLine()
+	return strings.HasSuffix(code, ",") && (tail == "" || strings.TrimSpace(tail) != "")
 }
 
 // addTrailingComma adds a comma after the code on the last code line of lg,
 // which must exist.
 //
-// If the line has a trailing comment, the comma replaces a space before the
-// comment, as long as more whitespace follows that space, so that the comment
-// doesn't move. Only a space is replaced: it's as wide as the comma, while
-// replacing a tab would move the comment.
+// If the line has a trailing comment, the comma goes right after the code. It
+// replaces a space before the comment if more whitespace follows that space, so
+// that the comment doesn't move: a space is as wide as the comma, while a tab
+// isn't. Without a trailing comment, the comma goes at the end of the line.
 func (lg *lineGroup) addTrailingComma() {
 	i, code, tail := lg.lastCodeLine()
-	if strings.TrimSpace(tail) != "" && strings.HasPrefix(tail, " ") {
+	lg.access = accessRecorder{}
+	if strings.TrimSpace(tail) == "" {
+		lg.lines[i] += ","
+		return
+	}
+	if strings.HasPrefix(tail, " ") {
 		if r, _ := utf8.DecodeRuneInString(tail[1:]); unicode.IsSpace(r) {
 			tail = tail[1:]
 		}
 	}
-	lg.access = accessRecorder{}
 	lg.lines[i] = code + "," + tail
 }
 
 // removeTrailingComma removes the comma after the code on the last code line
 // of lg, which must exist.
 //
-// If the line has a trailing comment, the comma is replaced with a space so
-// that the comment doesn't move.
+// If whitespace separates the comma from a trailing comment, the comma is
+// replaced with a space so that the comment doesn't move.
 func (lg *lineGroup) removeTrailingComma() {
 	i, code, tail := lg.lastCodeLine()
-	if strings.TrimSpace(tail) != "" {
+	if r, _ := utf8.DecodeRuneInString(tail); unicode.IsSpace(r) && strings.TrimSpace(tail) != "" {
 		tail = " " + tail
 	}
 	lg.access = accessRecorder{}

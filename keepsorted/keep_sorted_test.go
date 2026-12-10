@@ -1315,7 +1315,40 @@ func TestLineSorting(t *testing.T) {
 
 			want: []string{
 				`"a",`,
-				`"z" // z`,
+				`"z"// z`,
+			},
+		},
+		{
+			name: "TrailingCommas_SpaceBeforeComma",
+
+			opts: blockOptions{Order: OrderDesc},
+			in: []string{
+				"b,",
+				"a,",
+				"a ",
+			},
+
+			want: []string{
+				"b,",
+				"a,",
+				"a ",
+			},
+			wantAlreadySorted: true,
+		},
+		{
+			name: "TrailingCommas_WhitespaceAfterComma",
+
+			opts: blockOptions{},
+			in: []string{
+				`"a",`,
+				`"a", `,
+				`"a"`,
+			},
+
+			want: []string{
+				`"a"`,
+				`"a",`,
+				`"a", `,
 			},
 		},
 		{
