@@ -464,18 +464,86 @@ func isEscaped(s string, i int) bool {
 	return escaped
 }
 
-func (lg *lineGroup) append(s string) {
-	lg.access = accessRecorder{}
-	lg.lines[len(lg.lines)-1] = lg.lines[len(lg.lines)-1] + s
+// hasCode reports whether lg has at least one line with code (not just
+// whitespace or comments).
+func (lg *lineGroup) hasCode() bool {
+	i, _, _ := lg.lastCodeLine()
+	return i >= 0
 }
 
-func (lg *lineGroup) hasSuffix(s string) bool {
-	return len(lg.lines) > 0 && strings.HasSuffix(lg.lines[len(lg.lines)-1], s)
+// lastCodeLine finds the last line in lg.lines that contains code and splits it
+// into the line index, its code, and the rest of the line (whitespace and any
+// trailing comment). If lg has no code lines, index is -1.
+//
+// For example, `  "foo",  // comment` is split into `  "foo",` and
+// `  // comment`. A block comment followed by more code on the same line, like
+// `/* x */` in `FOO /* x */,`, is part of the code. Quoted strings and block
+// comments can span multiple lines.
+func (lg *lineGroup) lastCodeLine() (index int, code, tail string) {
+	index = -1
+	cs := newCodeScanner(lg.opts.commentMarker)
+	for n, line := range lg.lines {
+		// The code ends after the last rune of code that isn't whitespace, so a
+		// block comment between it and a trailing comment is part of the tail.
+		end := 0
+		cs.scan(line, func(i int, r rune, _ bool) {
+			if !unicode.IsSpace(r) {
+				_, size := utf8.DecodeRuneInString(line[i:])
+				end = i + size
+			}
+		})
+		if end > 0 {
+			index, code, tail = n, line[:end], line[end:]
+		}
+	}
+	return index, code, tail
 }
 
-func (lg *lineGroup) trimSuffix(s string) {
+// hasTrailingComma reports whether the last code line of lg ends with a comma,
+// ignoring any trailing comment.
+//
+// A comma followed only by whitespace, like `a, `, doesn't count: removing the
+// comma from `a, ` and from `a ,` gives the same line, so the comma couldn't be
+// put back where it was.
+func (lg *lineGroup) hasTrailingComma() bool {
+	_, code, tail := lg.lastCodeLine()
+	return strings.HasSuffix(code, ",") && (tail == "" || strings.TrimSpace(tail) != "")
+}
+
+// addTrailingComma adds a comma after the code on the last code line of lg,
+// which must exist.
+//
+// If the line has a trailing comment, the comma goes right after the code. It
+// replaces a space before the comment if more whitespace follows that space, so
+// that the comment doesn't move: a space is as wide as the comma, while a tab
+// isn't. Without a trailing comment, the comma goes at the end of the line.
+func (lg *lineGroup) addTrailingComma() {
+	i, code, tail := lg.lastCodeLine()
 	lg.access = accessRecorder{}
-	lg.lines[len(lg.lines)-1] = strings.TrimSuffix(lg.lines[len(lg.lines)-1], s)
+	if strings.TrimSpace(tail) == "" {
+		lg.lines[i] += ","
+		return
+	}
+	if strings.HasPrefix(tail, " ") {
+		if r, _ := utf8.DecodeRuneInString(tail[1:]); unicode.IsSpace(r) {
+			tail = tail[1:]
+		}
+	}
+	lg.lines[i] = code + "," + tail
+}
+
+// removeTrailingComma removes the comma after the code on the last code line
+// of lg, which must exist.
+//
+// If whitespace separates the comma from a trailing comment, the comma is
+// replaced with a space so that the comment doesn't move.
+func (lg *lineGroup) removeTrailingComma() {
+	i, code, tail := lg.lastCodeLine()
+	if r, _ := utf8.DecodeRuneInString(tail); unicode.IsSpace(r) && strings.TrimSpace(tail) != "" {
+		tail = " " + tail
+	}
+	lg.access = accessRecorder{}
+	lg.lines[i] = strings.TrimSuffix(code, ",") + tail
 }
 
 func (lg *lineGroup) commentOnly() bool {
