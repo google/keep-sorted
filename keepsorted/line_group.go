@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 )
@@ -301,38 +302,43 @@ func slice(s []string, r indexRange) []string {
 
 var (
 	braces = []struct {
-		open  string
-		close string
+		open  rune
+		close rune
 	}{
-		{"{", "}"},
-		{"[", "]"},
-		{"(", ")"},
+		{'{', '}'},
+		{'[', ']'},
+		{'(', ')'},
 	}
 	quotes = []string{
 		`"""`, `'''`, "```",
 		`"`, `'`, "`",
+	}
+	// closingCommentMarkers maps the markers that start block comments to the
+	// markers that end them.
+	closingCommentMarkers = map[string]string{
+		"/*":   "*/",
+		"<!--": "-->",
 	}
 )
 
 // codeBlock is a helper struct that let us try to understand if a section of
 // code expects more lines to be "complete".
 type codeBlock struct {
-	braceCounts   map[string]int
-	expectedQuote string
+	braceCounts map[rune]int
+	scanner     codeScanner
 }
 
 // expectsContinuation determines whether it seems like the lines seen so far
 // expect a continuation of characters.
 //
 // Current naive definition of this is to just see if the typically balanced
-// symbols (parenthesis, square brackets, braces, and quotes) are balanced. If
-// not, we'll assume the next line is a continuation. Quotation marks within
-// strings are ignored. This could be extended in the future (and possibly
-// controlled by further options).
+// symbols (parenthesis, square brackets, braces, and quotes) are unbalanced, or
+// if the last line ends inside a block comment. If so, we'll assume the next
+// line is a continuation. Quotation marks within strings are ignored. This
+// could be extended in the future (and possibly controlled by further options).
 //
 // Known limitations:
 // - Parenthesis, square brackets, and braces could appear in any order
-// - Parenthesis, square brackets, and braces within strings aren't ignored
 func (cb *codeBlock) expectsContinuation() bool {
 	for _, b := range braces {
 		if cb.braceCounts[b.open] != cb.braceCounts[b.close] {
@@ -340,44 +346,90 @@ func (cb *codeBlock) expectsContinuation() bool {
 		}
 	}
 
-	return cb.expectedQuote != ""
+	return cb.scanner.expectedQuote != "" || cb.scanner.inBlockComment
 }
 
 // append the given line to this codeblock, and update expectsContinuation appropriately.
 func (cb *codeBlock) append(s string, opts blockOptions) {
 	if cb.braceCounts == nil {
-		cb.braceCounts = make(map[string]int)
+		cb.braceCounts = make(map[rune]int)
+		cb.scanner = newCodeScanner(opts.commentMarker)
 	}
 
-	// TODO: jfaer - Does this need to handle runes more correctly?
-	for i := 0; i < len(s); {
-		if cb.expectedQuote == "" {
-			// We do not appear to be inside a string literal.
-			// Treat braces as part of the syntax.
-			for _, b := range braces {
-				if s[i:i+1] == b.open {
-					cb.braceCounts[b.open]++
-				}
-				if s[i:i+1] == b.close {
-					cb.braceCounts[b.close]++
-				}
+	cb.scanner.scan(s, func(_ int, r rune, quoted bool) {
+		if quoted {
+			return
+		}
+		for _, b := range braces {
+			if r == b.open {
+				cb.braceCounts[b.open]++
 			}
-			// Ignore trailing comments (rest of the line).
-			if cm := opts.commentMarker; cm != "" && len(s[i:]) >= len(cm) && s[i:i+len(cm)] == cm {
-				break
+			if r == b.close {
+				cb.braceCounts[b.close]++
 			}
 		}
-		if q := findQuote(s, i); cb.expectedQuote == "" && q != "" {
-			cb.expectedQuote = q
-			i += len(q)
-			continue
-		} else if cb.expectedQuote != "" && q == cb.expectedQuote {
-			cb.expectedQuote = ""
-			i += len(q)
-			continue
-		}
+	})
+}
 
-		i++
+// codeScanner finds the code in a sequence of lines, skipping comments that
+// start with the block's comment marker. It keeps track of quoted strings and
+// block comments that span lines.
+type codeScanner struct {
+	marker string
+	// closer ends a block comment started by marker, or is empty if marker starts
+	// a comment that runs to the end of the line.
+	closer         string
+	expectedQuote  string
+	inBlockComment bool
+}
+
+func newCodeScanner(commentMarker string) codeScanner {
+	return codeScanner{marker: commentMarker, closer: closingCommentMarkers[commentMarker]}
+}
+
+// scan calls f with each rune r of line that isn't part of a comment, and the
+// byte index i where r starts, like a range loop over line would. quoted
+// reports whether r is inside a quoted string or is one of the quotes around
+// it.
+//
+// keep-sorted doesn't know the block's language, so a comment marker outside a
+// quoted string always starts a comment, as it does in most languages.
+func (cs *codeScanner) scan(line string, f func(i int, r rune, quoted bool)) {
+	for i := 0; i < len(line); {
+		if cs.inBlockComment {
+			j := strings.Index(line[i:], cs.closer)
+			if j < 0 {
+				return
+			}
+			cs.inBlockComment = false
+			i += j + len(cs.closer)
+			continue
+		}
+		if cs.expectedQuote == "" && cs.marker != "" && strings.HasPrefix(line[i:], cs.marker) {
+			if cs.closer == "" {
+				// The rest of the line is a comment.
+				return
+			}
+			cs.inBlockComment = true
+			i += len(cs.marker)
+			continue
+		}
+		if q := findQuote(line, i); q != "" && (cs.expectedQuote == "" || q == cs.expectedQuote) {
+			// q opens or closes a quoted string. Quotes are ASCII.
+			for k := range len(q) {
+				f(i+k, rune(q[k]), true)
+			}
+			if cs.expectedQuote == "" {
+				cs.expectedQuote = q
+			} else {
+				cs.expectedQuote = ""
+			}
+			i += len(q)
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(line[i:])
+		f(i, r, cs.expectedQuote != "")
+		i += size
 	}
 }
 
