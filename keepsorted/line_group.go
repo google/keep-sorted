@@ -17,6 +17,7 @@ package keepsorted
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -164,9 +165,11 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 			lineRange.end--
 		}
 		groups = append(groups, &lineGroup{
-			opts:             metadata.opts,
-			prefixOrder:      prefixOrder,
-			lineGroupContent: lineGroupContent{comment: slice(lines, commentRange), lines: slice(lines, lineRange)},
+			opts:        metadata.opts,
+			prefixOrder: prefixOrder,
+			// Copy the lines so that modifying a lineGroup (e.g. to handle trailing
+			// commas) doesn't modify the block's lines.
+			lineGroupContent: lineGroupContent{comment: slice(lines, commentRange), lines: slices.Clone(slice(lines, lineRange))},
 		})
 		commentRange = indexRange{}
 		lineRange = indexRange{}
