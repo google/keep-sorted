@@ -164,9 +164,11 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 			lineRange.end--
 		}
 		groups = append(groups, &lineGroup{
-			opts:             metadata.opts,
-			prefixOrder:      prefixOrder,
-			lineGroupContent: lineGroupContent{comment: slice(lines, commentRange), lines: slice(lines, lineRange)},
+			opts:        metadata.opts,
+			prefixOrder: prefixOrder,
+			// Copy the lines so that modifying a lineGroup (e.g. to handle trailing
+			// commas) doesn't modify the block's lines.
+			lineGroupContent: lineGroupContent{comment: slice(lines, commentRange), lines: slices.Clone(slice(lines, lineRange))},
 		})
 		commentRange = indexRange{}
 		lineRange = indexRange{}
@@ -411,7 +413,8 @@ func isEscaped(s string, i int) bool {
 }
 
 func (lg *lineGroup) append(s string) {
-	lg.setLine(len(lg.lines)-1, lg.lines[len(lg.lines)-1]+s)
+	lg.access = accessRecorder{}
+	lg.lines[len(lg.lines)-1] = lg.lines[len(lg.lines)-1] + s
 }
 
 func (lg *lineGroup) hasSuffix(s string) bool {
@@ -419,17 +422,8 @@ func (lg *lineGroup) hasSuffix(s string) bool {
 }
 
 func (lg *lineGroup) trimSuffix(s string) {
-	lg.setLine(len(lg.lines)-1, strings.TrimSuffix(lg.lines[len(lg.lines)-1], s))
-}
-
-// setLine replaces lg.lines[i] with s.
-//
-// lg.lines might share its backing array with block.lines, which must not be
-// modified, so this modifies a copy.
-func (lg *lineGroup) setLine(i int, s string) {
 	lg.access = accessRecorder{}
-	lg.lines = slices.Clone(lg.lines)
-	lg.lines[i] = s
+	lg.lines[len(lg.lines)-1] = strings.TrimSuffix(lg.lines[len(lg.lines)-1], s)
 }
 
 func (lg *lineGroup) commentOnly() bool {
