@@ -481,72 +481,22 @@ func (lg *lineGroup) hasCode() bool {
 // comments can span multiple lines.
 func (lg *lineGroup) lastCodeLine() (index int, code, tail string) {
 	index = -1
-	marker := lg.opts.commentMarker
-	closer := closingCommentMarkers[marker]
-	var expectedQuote string
-	var inBlockComment bool
+	cs := newCodeScanner(lg.opts.commentMarker)
 	for n, line := range lg.lines {
-		commentStart := -1
-		if inBlockComment {
-			commentStart = 0
-		}
-		for i := 0; i < len(line); {
-			if inBlockComment {
-				j := strings.Index(line[i:], closer)
-				if j < 0 {
-					break
-				}
-				inBlockComment = false
-				i += j + len(closer)
-				continue
+		// The code ends after the last rune of code that isn't whitespace, so a
+		// block comment between it and a trailing comment is part of the tail.
+		end := 0
+		cs.scan(line, func(i int, r rune, _ bool) {
+			if !unicode.IsSpace(r) {
+				_, size := utf8.DecodeRuneInString(line[i:])
+				end = i + size
 			}
-			if expectedQuote != "" {
-				if q := findQuote(line, i); q == expectedQuote {
-					expectedQuote = ""
-					i += len(q)
-					continue
-				}
-				i++
-				continue
-			}
-			// A comment marker only starts a comment at the start of the line or
-			// after whitespace, so `foo#bar` or `a//b` isn't treated as a comment.
-			if marker != "" && strings.HasPrefix(line[i:], marker) && (i == 0 || isBlank(line[i-1])) {
-				if commentStart < 0 {
-					commentStart = i
-				}
-				if closer == "" {
-					// The rest of the line is a comment.
-					break
-				}
-				inBlockComment = true
-				i += len(marker)
-				continue
-			}
-			if !isBlank(line[i]) {
-				// Code follows the block comment, so it isn't a trailing comment.
-				commentStart = -1
-			}
-			if q := findQuote(line, i); q != "" {
-				expectedQuote = q
-				i += len(q)
-				continue
-			}
-			i++
-		}
-		withoutComment := line
-		if commentStart >= 0 {
-			withoutComment = line[:commentStart]
-		}
-		if c := strings.TrimRightFunc(withoutComment, unicode.IsSpace); c != "" {
-			index, code, tail = n, c, line[len(c):]
+		})
+		if end > 0 {
+			index, code, tail = n, line[:end], line[end:]
 		}
 	}
 	return index, code, tail
-}
-
-func isBlank(c byte) bool {
-	return c == ' ' || c == '\t'
 }
 
 // hasTrailingComma reports whether the last code line of lg ends with a comma,

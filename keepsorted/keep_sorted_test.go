@@ -1289,19 +1289,17 @@ func TestLineSorting(t *testing.T) {
 			},
 		},
 		{
-			name: "TrailingCommas_NonSpaceMultibyteUTF8BeforeCommentMarker",
+			name: "TrailingCommas_CommentDirectlyAfterComma",
 
-			opts: withCommentMarker(blockOptions{}, "#"),
+			opts: withCommentMarker(blockOptions{}, "//"),
 			in: []string{
-				"foo_ą#bar,",
-				"baz,",
-				"aaa",
+				`"z",// z`,
+				`"a"`,
 			},
 
 			want: []string{
-				"aaa,",
-				"baz,",
-				"foo_ą#bar",
+				`"a",`,
+				`"z" // z`,
 			},
 		},
 		{
