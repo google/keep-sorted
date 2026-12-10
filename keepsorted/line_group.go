@@ -509,13 +509,16 @@ func (lg *lineGroup) hasTrailingComma() bool {
 // addTrailingComma adds a comma after the code on the last code line of lg,
 // which must exist.
 //
-// If the line has a trailing comment, the comma replaces one of the spaces
-// before the comment (unless there's only one) so that the comment doesn't
-// move.
+// If the line has a trailing comment, the comma replaces a space before the
+// comment, as long as more whitespace follows that space, so that the comment
+// doesn't move. Only a space is replaced: it's as wide as the comma, while
+// replacing a tab would move the comment.
 func (lg *lineGroup) addTrailingComma() {
 	i, code, tail := lg.lastCodeLine()
-	if strings.TrimSpace(tail) != "" && (strings.HasPrefix(tail, "  ") || strings.HasPrefix(tail, " \t")) {
-		tail = tail[1:]
+	if strings.TrimSpace(tail) != "" && strings.HasPrefix(tail, " ") {
+		if r, _ := utf8.DecodeRuneInString(tail[1:]); unicode.IsSpace(r) {
+			tail = tail[1:]
+		}
 	}
 	lg.access = accessRecorder{}
 	lg.lines[i] = code + "," + tail

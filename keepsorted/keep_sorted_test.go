@@ -1243,6 +1243,22 @@ func TestLineSorting(t *testing.T) {
 			},
 		},
 		{
+			name: "TrailingCommas_TrailingComments_TabThenSpace",
+
+			opts: withCommentMarker(blockOptions{}, "//"),
+			in: []string{
+				"\"z\",\t // z",
+				"\"a\",\t // a",
+				"\"m\"\t // m",
+			},
+
+			want: []string{
+				"\"a\",\t // a",
+				"\"m\",\t // m",
+				"\"z\" \t // z",
+			},
+		},
+		{
 			name: "TrailingCommas_TrailingComments_LastElementStaysLast",
 
 			opts: withCommentMarker(blockOptions{}, "#"),
