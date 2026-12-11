@@ -241,38 +241,55 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 // result would be a list of comma-separated elements, like the ones
 // handleTrailingComma handles.
 func mergeSplitStrings(groups []*lineGroup) []*lineGroup {
-	merged := make([]*lineGroup, 0, len(groups))
-	for i := 0; i < len(groups); {
-		j := i + 1
-		for j < len(groups) && len(groups[j].comment) == 0 && groups[j].startsWithString() && groups[j-1].endsWithOnlyString() {
-			j++
-		}
-		lg := groups[i]
-		if j > i+1 {
-			cp := *lg
-			cp.lines = slices.Clone(lg.lines)
-			for _, next := range groups[i+1 : j] {
-				cp.lines = append(cp.lines, next.lines...)
-			}
-			lg = &cp
-		}
-		merged = append(merged, lg)
-		i = j
-	}
-	if len(merged) == len(groups) {
+	if len(groups) < 2 || !slices.ContainsFunc(groups[1:], (*lineGroup).startsWithString) {
 		return groups
 	}
 
+	var merged []*lineGroup // Stays nil until groups are merged.
+	start := 0              // The first group of the current element.
 	// Every element with code except the last must end with a comma, and at
-	// least one must.
-	var elems []*lineGroup
-	for _, lg := range merged {
-		if lg.hasCode() {
-			elems = append(elems, lg)
+	// least one must, so the first one must too.
+	first, missingComma := true, false
+	for i, lg := range groups {
+		last := lg.lastCodeLine()
+		if last.index >= 0 && missingComma {
+			return groups
 		}
+		if i+1 < len(groups) && !last.unterminated && isOnlyString(last.code) {
+			if next := groups[i+1]; len(next.comment) == 0 && next.startsWithString() {
+				continue
+			}
+		}
+
+		// groups[start:i+1] is one element. If it has code, its last code line
+		// is in lg.
+		if last.index >= 0 {
+			missingComma = !last.hasTrailingComma()
+			if first && missingComma {
+				return groups
+			}
+			first = false
+		}
+		if i > start {
+			if merged == nil {
+				merged = append(make([]*lineGroup, 0, len(groups)), groups[:start]...)
+			}
+			n := 0
+			for _, g := range groups[start : i+1] {
+				n += len(g.lines)
+			}
+			cp := *groups[start]
+			cp.lines = make([]string, 0, n)
+			for _, g := range groups[start : i+1] {
+				cp.lines = append(cp.lines, g.lines...)
+			}
+			merged = append(merged, &cp)
+		} else if merged != nil {
+			merged = append(merged, lg)
+		}
+		start = i + 1
 	}
-	n := len(elems)
-	if n == 0 || !allHaveTrailingComma(elems[:n-1]) || (n == 1 && !elems[0].hasTrailingComma()) {
+	if merged == nil {
 		return groups
 	}
 	return merged
@@ -289,31 +306,20 @@ func (lg *lineGroup) startsWithString() bool {
 	return q == `"` || q == "'"
 }
 
-// endsWithOnlyString reports whether the code on the last code line of lg is
-// only a plain quoted string, ignoring any trailing comment, and lg doesn't end
-// inside a block comment or quoted string.
-func (lg *lineGroup) endsWithOnlyString() bool {
-	_, code, _ := lg.lastCodeLine()
+// isOnlyString reports whether code, apart from leading whitespace, is only a
+// plain quoted string.
+func isOnlyString(code string) bool {
 	s := strings.TrimLeftFunc(code, unicode.IsSpace)
 	if q := findQuote(s, 0); q != `"` && q != "'" {
 		return false
 	}
 	// The first unescaped closing quote must be the last character.
-	closed := false
 	for i := 1; i < len(s); i++ {
 		if s[i] == s[0] && !isEscaped(s, i) {
-			closed = i == len(s)-1
-			break
+			return i == len(s)-1
 		}
 	}
-	if !closed {
-		return false
-	}
-	cs := newCodeScanner(lg.opts.commentMarker)
-	for _, line := range lg.lines {
-		cs.scan(line, func(int, rune, bool) {})
-	}
-	return !cs.inBlockComment && cs.expectedQuote == ""
+	return false
 }
 
 // calculateIndents precalculates the indentation for each line.
@@ -565,20 +571,29 @@ func isEscaped(s string, i int) bool {
 // hasCode reports whether lg has at least one line with code (not just
 // whitespace or comments).
 func (lg *lineGroup) hasCode() bool {
-	i, _, _ := lg.lastCodeLine()
-	return i >= 0
+	return lg.lastCodeLine().index >= 0
 }
 
-// lastCodeLine finds the last line in lg.lines that contains code and splits it
-// into the line index, its code, and the rest of the line (whitespace and any
-// trailing comment). If lg has no code lines, index is -1.
+// codeLine is the last line of a lineGroup that contains code, split into its
+// code and the rest of the line (whitespace and any trailing comment).
+type codeLine struct {
+	// index is the line's index in lineGroup.lines, or -1 if the lineGroup has
+	// no code.
+	index      int
+	code, tail string
+	// unterminated reports whether the lineGroup ends inside a block comment or
+	// quoted string.
+	unterminated bool
+}
+
+// lastCodeLine finds the last line in lg.lines that contains code.
 //
 // For example, `  "foo",  // comment` is split into `  "foo",` and
 // `  // comment`. A block comment followed by more code on the same line, like
 // `/* x */` in `FOO /* x */,`, is part of the code. Quoted strings and block
 // comments can span multiple lines.
-func (lg *lineGroup) lastCodeLine() (index int, code, tail string) {
-	index = -1
+func (lg *lineGroup) lastCodeLine() codeLine {
+	last := codeLine{index: -1}
 	cs := newCodeScanner(lg.opts.commentMarker)
 	for n, line := range lg.lines {
 		// The code ends after the last rune of code that isn't whitespace, so a
@@ -591,10 +606,11 @@ func (lg *lineGroup) lastCodeLine() (index int, code, tail string) {
 			}
 		})
 		if end > 0 {
-			index, code, tail = n, line[:end], line[end:]
+			last.index, last.code, last.tail = n, line[:end], line[end:]
 		}
 	}
-	return index, code, tail
+	last.unterminated = cs.inBlockComment || cs.expectedQuote != ""
+	return last
 }
 
 // hasTrailingComma reports whether the last code line of lg ends with a comma,
@@ -604,8 +620,13 @@ func (lg *lineGroup) lastCodeLine() (index int, code, tail string) {
 // comma from `a, ` and from `a ,` gives the same line, so the comma couldn't be
 // put back where it was.
 func (lg *lineGroup) hasTrailingComma() bool {
-	_, code, tail := lg.lastCodeLine()
-	return strings.HasSuffix(code, ",") && (tail == "" || strings.TrimSpace(tail) != "")
+	return lg.lastCodeLine().hasTrailingComma()
+}
+
+// hasTrailingComma reports whether c ends with a comma, as defined by
+// lineGroup.hasTrailingComma.
+func (c codeLine) hasTrailingComma() bool {
+	return strings.HasSuffix(c.code, ",") && (c.tail == "" || strings.TrimSpace(c.tail) != "")
 }
 
 // addTrailingComma adds a comma after the code on the last code line of lg,
@@ -616,18 +637,19 @@ func (lg *lineGroup) hasTrailingComma() bool {
 // that the comment doesn't move: a space is as wide as the comma, while a tab
 // isn't. Without a trailing comment, the comma goes at the end of the line.
 func (lg *lineGroup) addTrailingComma() {
-	i, code, tail := lg.lastCodeLine()
+	last := lg.lastCodeLine()
 	lg.access = accessRecorder{}
-	if strings.TrimSpace(tail) == "" {
-		lg.lines[i] += ","
+	if strings.TrimSpace(last.tail) == "" {
+		lg.lines[last.index] += ","
 		return
 	}
+	tail := last.tail
 	if strings.HasPrefix(tail, " ") {
 		if r, _ := utf8.DecodeRuneInString(tail[1:]); unicode.IsSpace(r) {
 			tail = tail[1:]
 		}
 	}
-	lg.lines[i] = code + "," + tail
+	lg.lines[last.index] = last.code + "," + tail
 }
 
 // removeTrailingComma removes the comma after the code on the last code line
@@ -636,12 +658,13 @@ func (lg *lineGroup) addTrailingComma() {
 // If whitespace separates the comma from a trailing comment, the comma is
 // replaced with a space so that the comment doesn't move.
 func (lg *lineGroup) removeTrailingComma() {
-	i, code, tail := lg.lastCodeLine()
+	last := lg.lastCodeLine()
+	tail := last.tail
 	if r, _ := utf8.DecodeRuneInString(tail); unicode.IsSpace(r) && strings.TrimSpace(tail) != "" {
 		tail = " " + tail
 	}
 	lg.access = accessRecorder{}
-	lg.lines[i] = strings.TrimSuffix(code, ",") + tail
+	lg.lines[last.index] = strings.TrimSuffix(last.code, ",") + tail
 }
 
 func (lg *lineGroup) commentOnly() bool {
