@@ -484,6 +484,11 @@ Total | $4.69
 </tr>
 </table>
 
+Lines skipped by `skip_lines` are never sorted as part of the block, but
+keep-sorted blocks inside them are still sorted on their own. If `skip_lines`
+skips only part of a nested keep-sorted block, keep-sorted warns and leaves the
+outer block unsorted.
+
 ### Sorting options
 
 Sorting options tell keep-sorted how the logical lines in your keep-sorted
