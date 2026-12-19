@@ -95,7 +95,9 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 			starts = append(starts, startLine{i, l})
 		} else if strings.Contains(l, f.endDirective) {
 			if len(starts) == 0 {
-				incompleteBlocks = append(incompleteBlocks, incompleteBlock{i + offset, endDirective})
+				if include(i+offset, i+offset) {
+					incompleteBlocks = append(incompleteBlocks, incompleteBlock{i + offset, endDirective})
+				}
 				continue
 			}
 			start := starts[len(starts)-1]
@@ -203,7 +205,9 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 	}
 	if len(starts) > 0 {
 		for _, st := range starts {
-			incompleteBlocks = append(incompleteBlocks, incompleteBlock{st.index + offset, startDirective})
+			if include(st.index+offset, st.index+offset) {
+				incompleteBlocks = append(incompleteBlocks, incompleteBlock{st.index + offset, startDirective})
+			}
 		}
 		// There were some unfinished start directives. They might've caused some
 		// blocks to be incorrectly considered nested.
