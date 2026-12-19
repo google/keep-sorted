@@ -383,6 +383,35 @@ baz
 
 			want: []*Finding{finding(filename, 3, 5, errorUnordered, automaticReplacement(3, 5, "1\n2\n3\n"))},
 		},
+		{
+			name: "ModifiedLines_UnmatchedEnd",
+
+			in: `
+// keep-sorted-test end
+// keep-sorted-test start
+2
+1
+3
+// keep-sorted-test end`,
+			modifiedLines: []int{5},
+
+			want: []*Finding{finding(filename, 4, 6, errorUnordered, automaticReplacement(4, 6, "1\n2\n3\n"))},
+		},
+		{
+			name: "ModifiedLines_UnmatchedStart",
+
+			in: `
+// keep-sorted-test start
+foo
+// keep-sorted-test start
+2
+1
+3
+// keep-sorted-test end`,
+			modifiedLines: []int{6},
+
+			want: []*Finding{finding(filename, 5, 7, errorUnordered, automaticReplacement(5, 7, "1\n2\n3\n"))},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			initZerolog(t)
