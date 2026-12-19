@@ -749,13 +749,16 @@ func (lg *lineGroup) internalJoinedLines() string {
 	return joinLines(lg.lines)
 }
 
+var (
+	endsWithWordChar   = regexp.MustCompile(`\w$`)
+	startsWithWordChar = regexp.MustCompile(`^\w`)
+)
+
 func joinLines(lines []string) string {
 	if len(lines) == 0 {
 		return ""
 	}
 
-	endsWithWordChar := regexp.MustCompile(`\w$`)
-	startsWithWordChar := regexp.MustCompile(`^\w`)
 	var s strings.Builder
 	var last string
 	for _, l := range lines {
