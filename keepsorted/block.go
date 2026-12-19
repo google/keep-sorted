@@ -15,6 +15,7 @@
 package keepsorted
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -77,10 +78,19 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 	}
 	// starts is a stack of startLines.
 	var starts []startLine
+	// openBefore[i] is the number of blocks that are open just before lines[i].
+	openBefore := make([]int, len(lines))
 	// nestedBlocks by nesting level. nestedBlocks[0] is the slice of blocks that
 	// are nested under the current top-level block.
 	var nestedBlocks [][]block
+	// orphanedBlocks are finished blocks whose parent block doesn't sort the
+	// lines they're in, because skip_lines skips those lines or because the
+	// parent isn't sorted at all. They're still sorted on their own: the closest
+	// enclosing block that sorts their lines takes them as nested blocks, and the
+	// rest get returned along with the top-level blocks.
+	var orphanedBlocks []block
 	for i, l := range lines {
+		openBefore[i] = len(starts)
 		if strings.Contains(l, f.startDirective) {
 			starts = append(starts, startLine{i, l})
 		} else if strings.Contains(l, f.endDirective) {
@@ -114,29 +124,9 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 				warnings = append(warnings, finding(filename, start.index+offset, start.index+offset, warn.Error()))
 			}
 
-			start.index += opts.startOffset()
-			endIndex += opts.endOffset()
-			if start.index >= endIndex {
-				warnings = append(warnings, finding(filename, start.index-opts.startOffset()+offset, endIndex-opts.endOffset()+offset,
-					fmt.Sprintf("block start is at or after end, possibly due to skip_lines [%d+%d,%d-%d]",
-						start.index-opts.startOffset()+offset, opts.startOffset(), endIndex-opts.endOffset()+offset, -opts.endOffset())),
-				)
-				continue
-			}
-
 			// Top-level keep-sorted directives have depth 0. Nested keep-sorted
 			// directives will have depth >= 1 based on how deep it is.
 			depth := len(starts)
-			block := block{
-				metadata: blockMetadata{
-					startDirective: f.startDirective,
-					endDirective:   f.endDirective,
-					opts:           opts,
-				},
-				start: start.index + offset,
-				end:   endIndex + offset,
-				lines: lines[start.index+1 : endIndex],
-			}
 			// For example, consider depth=0:
 			// If we just finished a top-level block and there are first-level nested
 			// blocks present, we need to remove those from nestedBlocks and include
@@ -146,9 +136,56 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 			// At depth m=n-1, the length of nestedBlocks will initially be n=m+1 (the assertion from above)
 			// and then we trim that down to be length m when we add the nested blocks
 			// to the current block.
+			var nested []block
 			if len(nestedBlocks) == depth+1 {
-				block.nestedBlocks = nestedBlocks[depth]
+				nested = nestedBlocks[depth]
 				nestedBlocks = nestedBlocks[0:depth]
+			}
+
+			// The lines that skip_lines leaves to sort are lines[first+1:last].
+			first, last := start.index+opts.startOffset(), endIndex+opts.endOffset()
+			skipped := fmt.Sprintf("skip_lines [%d+%d,%d-%d]", start.index+offset, opts.startOffset(), endIndex+offset, -opts.endOffset())
+			var problem string
+			switch {
+			case first >= last:
+				problem = "block start is at or after end, possibly due to " + skipped
+			// Where the lines to sort start and end, only this block and its parents
+			// are open, unless skip_lines skips just one end of a nested block.
+			// Comparing openBefore[first+1] with openBefore[last] would miss the case
+			// where skip_lines splits a different nested block at each end.
+			case openBefore[first+1] > depth+1 || openBefore[last] > depth+1:
+				problem = skipped + " skips part of a nested block, so this block is not sorted"
+			}
+			if problem != "" {
+				warnings = append(warnings, finding(filename, start.index+offset, endIndex+offset, problem))
+				// This block won't be sorted, but its nested blocks still are.
+				orphanedBlocks = append(orphanedBlocks, nested...)
+				continue
+			}
+
+			// This block takes the nested and orphaned blocks in the lines it sorts.
+			// Its nested blocks in the lines that skip_lines skips are orphaned.
+			var inside, outside []block
+			for _, n := range slices.Concat(orphanedBlocks, nested) {
+				if first+offset <= n.start && n.end < last+offset {
+					inside = append(inside, n)
+				} else {
+					outside = append(outside, n)
+				}
+			}
+			slices.SortFunc(inside, func(a, b block) int { return cmp.Compare(a.start, b.start) })
+			orphanedBlocks = outside
+
+			block := block{
+				metadata: blockMetadata{
+					startDirective: f.startDirective,
+					endDirective:   f.endDirective,
+					opts:           opts,
+				},
+				start:        first + offset,
+				end:          last + offset,
+				lines:        lines[first+1 : last],
+				nestedBlocks: inside,
 			}
 			if depth == 0 {
 				// Top-level blocks get returned.
@@ -175,7 +212,7 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 		}
 	}
 
-	return blocks, incompleteBlocks, warnings
+	return append(blocks, orphanedBlocks...), incompleteBlocks, warnings
 }
 
 // sorted returns a slice which represents the correct sorting of b.lines.
