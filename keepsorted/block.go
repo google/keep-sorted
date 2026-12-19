@@ -151,6 +151,8 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 				problem = "block start is at or after end, possibly due to " + skipped
 			// Where the lines to sort start and end, only this block and its parents
 			// are open, unless skip_lines skips just one end of a nested block.
+			// Comparing openBefore[first+1] with openBefore[last] would miss the case
+			// where skip_lines splits a different nested block at each end.
 			case openBefore[first+1] > depth+1 || openBefore[last] > depth+1:
 				problem = skipped + " skips part of a nested block, so this block is not sorted"
 			}
@@ -165,7 +167,7 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 			// Its nested blocks in the lines that skip_lines skips are orphaned.
 			var inside, outside []block
 			for _, n := range slices.Concat(orphanedBlocks, nested) {
-				if first+offset <= n.start && n.start < last+offset {
+				if first+offset <= n.start && n.end < last+offset {
 					inside = append(inside, n)
 				} else {
 					outside = append(outside, n)
