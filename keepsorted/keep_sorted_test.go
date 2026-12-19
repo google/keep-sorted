@@ -1492,6 +1492,194 @@ func TestLineSorting(t *testing.T) {
 			},
 		},
 		{
+			name: "CommaSeparatedElementSpanningLines",
+
+			opts: blockOptions{
+				Group: true,
+			},
+			in: []string{
+				`"mmm",`,
+				`"zzz"`,
+				`"111",`,
+				`"aaa",`,
+			},
+
+			want: []string{
+				`"aaa",`,
+				`"mmm",`,
+				`"zzz"`,
+				`"111",`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_GroupNo",
+
+			opts: blockOptions{
+				Group: false,
+			},
+			in: []string{
+				`"mmm",`,
+				`"zzz"`,
+				`"111",`,
+				`"aaa",`,
+			},
+
+			want: []string{
+				`"111",`,
+				`"aaa",`,
+				`"mmm",`,
+				`"zzz"`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_TrailingComments",
+
+			opts: withCommentMarker(blockOptions{Group: true}, "//"),
+			in: []string{
+				`"zzz"  // z`,
+				`"111",`,
+				`"aaa",  // a`,
+			},
+
+			want: []string{
+				`"aaa",  // a`,
+				`"zzz"  // z`,
+				`"111",`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_SingleQuotes",
+
+			opts: blockOptions{
+				Group: true,
+			},
+			in: []string{
+				`'mmm',`,
+				`'zzz'`,
+				`'111',`,
+				`'aaa',`,
+			},
+
+			want: []string{
+				`'aaa',`,
+				`'mmm',`,
+				`'zzz'`,
+				`'111',`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_PrefixNotSupported",
+
+			opts: blockOptions{
+				Group: true,
+			},
+			in: []string{
+				`"mmm",`,
+				`f"zzz"`,
+				`f"111",`,
+				`"aaa",`,
+			},
+
+			want: []string{
+				`"aaa",`,
+				`"mmm",`,
+				`f"111",`,
+				`f"zzz"`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_TripleQuotesNotSupported",
+
+			opts: blockOptions{
+				Group: true,
+			},
+			in: []string{
+				`"mmm",`,
+				`"""zzz"""`,
+				`"bbb",`,
+				`"aaa",`,
+			},
+
+			want: []string{
+				`"""zzz"""`,
+				`"aaa",`,
+				`"bbb",`,
+				`"mmm",`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_NotOnlyString",
+
+			opts: blockOptions{
+				Group: true,
+			},
+			in: []string{
+				`"c" = "3",`,
+				`"b" = "2"`,
+				`"a" = "1"`,
+			},
+
+			want: []string{
+				`"a" = "1"`,
+				`"b" = "2"`,
+				`"c" = "3",`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_TrailingCommentWithQuote",
+
+			opts: withCommentMarker(blockOptions{Group: true}, "/*"),
+			in: []string{
+				`"zzz",`,
+				`"mmm",  // mentions "foo"`,
+				`"aaa",`,
+			},
+
+			want: []string{
+				`"aaa",`,
+				`"mmm",  // mentions "foo"`,
+				`"zzz",`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_NotCommaSeparated",
+
+			opts: blockOptions{
+				Group: true,
+			},
+			in: []string{
+				`--alpha=1`,
+				`--foo=bar,`,
+				`"zebra"`,
+				`"apple"`,
+			},
+
+			want: []string{
+				`"apple"`,
+				`"zebra"`,
+				`--alpha=1`,
+				`--foo=bar,`,
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_NotStringLiteral",
+
+			opts: blockOptions{
+				Group: true,
+			},
+			in: []string{
+				`y="2"`,
+				`x="1"`,
+				`w="0",`,
+			},
+
+			want: []string{
+				`w="0",`,
+				`x="1"`,
+				`y="2"`,
+			},
+		},
+		{
 			name: "IgnorePrefixes",
 
 			opts: blockOptions{
@@ -1794,6 +1982,38 @@ func TestLineGrouping(t *testing.T) {
 						"// trailing comment",
 					},
 				},
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines",
+			opts: blockOptions{
+				Group: true,
+			},
+
+			want: []lineGroupContent{
+				{lines: []string{`"aaa",`}},
+				{lines: []string{`"bbb"`, `"ccc"`, `"ddd",`}},
+				{lines: []string{`"eee",`}},
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_UnclosedBlockComment",
+			opts: withCommentMarker(blockOptions{Group: true}, "/*"),
+
+			want: []lineGroupContent{
+				{lines: []string{`"zzz",`}},
+				{lines: []string{`"aaa" /* old value:`}},
+				{lines: []string{`"111" */`}},
+			},
+		},
+		{
+			name: "CommaSeparatedElementSpanningLines_CommentBetweenParts",
+			opts: withCommentMarker(blockOptions{Group: true, StickyComments: true}, "//"),
+
+			want: []lineGroupContent{
+				{lines: []string{`"zzz",`}},
+				{lines: []string{`"aaa"`}},
+				{comment: []string{`// comment`}, lines: []string{`"111"`}},
 			},
 		},
 		{
