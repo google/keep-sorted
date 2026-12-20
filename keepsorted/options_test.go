@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -449,6 +450,82 @@ func TestBlockOptions_regexTransform(t *testing.T) {
 			}
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("%q.matchRegexes(%q) diff (-want +got)\n%s", opts, tc.in, diff)
+			}
+		})
+	}
+}
+
+func TestBlockOptions_cutFirstPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		caseSensitive bool
+		in            string
+		prefixes      []string
+		wantPre       string
+		wantAfter     string
+		wantOK        bool
+	}{
+		{
+			name:          "ASCII_CaseInsensitive",
+			caseSensitive: false,
+			in:            "  FOO_bar",
+			prefixes:      []string{"foo_"},
+			wantPre:       "foo_",
+			wantAfter:     "bar",
+			wantOK:        true,
+		},
+		{
+			name:          "ASCII_CaseSensitive_NoMatch",
+			caseSensitive: true,
+			in:            "FOO_bar",
+			prefixes:      []string{"foo_"},
+			wantPre:       "",
+			wantAfter:     "FOO_bar",
+			wantOK:        false,
+		},
+		{
+			name:          "KelvinSign_ShorterLower",
+			caseSensitive: false,
+			in:            "Kfoo",
+			prefixes:      []string{"k"},
+			wantPre:       "k",
+			wantAfter:     "foo",
+			wantOK:        true,
+		},
+		{
+			name:          "DottedI_LongerPrefix_ExactNoPanic",
+			caseSensitive: false,
+			in:            "i",
+			prefixes:      []string{"İ"},
+			wantPre:       "İ",
+			wantAfter:     "",
+			wantOK:        true,
+		},
+		{
+			name:          "DottedI_LongerPrefix_KeepsNextChar",
+			caseSensitive: false,
+			in:            "ifoo",
+			prefixes:      []string{"İ"},
+			wantPre:       "İ",
+			wantAfter:     "foo",
+			wantOK:        true,
+		},
+		{
+			name:          "DottedI_ShorterPrefix_NoSplitRune",
+			caseSensitive: false,
+			in:            "İfoo",
+			prefixes:      []string{"i"},
+			wantPre:       "i",
+			wantAfter:     "foo",
+			wantOK:        true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := blockOptions{CaseSensitive: tc.caseSensitive}
+			gotPre, gotAfter, gotOK := opts.cutFirstPrefix(tc.in, slices.Values(tc.prefixes))
+			if gotPre != tc.wantPre || gotAfter != tc.wantAfter || gotOK != tc.wantOK {
+				t.Errorf("cutFirstPrefix(%q, %v) = (%q, %q, %v), want (%q, %q, %v)",
+					tc.in, tc.prefixes, gotPre, gotAfter, gotOK, tc.wantPre, tc.wantAfter, tc.wantOK)
 			}
 		})
 	}
