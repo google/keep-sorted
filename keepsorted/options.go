@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	yaml "gopkg.in/yaml.v3"
 )
@@ -461,28 +462,44 @@ func (opts blockOptions) hasPrefix(s string, prefixes iter.Seq[string]) (string,
 func (opts blockOptions) cutFirstPrefix(s string, prefixes iter.Seq[string]) (pre string, after string, ok bool) {
 	// Don't modify s since we want to return it exactly if it doesn't start with
 	// any of the prefixes.
-	t := strings.TrimLeftFunc(s, unicode.IsSpace)
-	if !opts.CaseSensitive {
-		t = strings.ToLower(t)
-	}
+	trimmed := strings.TrimLeftFunc(s, unicode.IsSpace)
 	for p := range prefixes {
-		q := p
-		if !opts.CaseSensitive {
-			// Ditto: Don't modify the prefix since we'll want to return it exactly.
-			q = strings.ToLower(p)
+		var rest string
+		var matched bool
+		if opts.CaseSensitive {
+			rest, matched = strings.CutPrefix(trimmed, p)
+		} else {
+			rest, matched = cutCaseInsensitivePrefix(trimmed, p)
 		}
-		if strings.HasPrefix(t, q) {
-			after = s
-			// Remove leading whitespace (t already has its leading whitespace removed).
-			after = strings.TrimLeftFunc(after, unicode.IsSpace)
-			// Remove the prefix.
-			after = after[len(p):]
-			// Check again for leading whitespace.
-			after = strings.TrimLeftFunc(after, unicode.IsSpace)
-			return p, after, true
+		if matched {
+			return p, strings.TrimLeftFunc(rest, unicode.IsSpace), true
 		}
 	}
 	return "", s, false
+}
+
+// cutCaseInsensitivePrefix removes prefix from s using strings.ToLower,
+// advancing only along rune boundaries in s so characters whose lowercase form
+// has a different UTF-8 byte length are neither split nor sliced out of bounds.
+func cutCaseInsensitivePrefix(s, prefix string) (string, bool) {
+	if prefix == "" {
+		return s, true
+	}
+	q := strings.ToLower(prefix)
+	matched := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		lr := strings.ToLower(string(r))
+		if !strings.HasPrefix(q[matched:], lr) {
+			return "", false
+		}
+		matched += len(lr)
+		i += size
+		if matched == len(q) {
+			return s[i:], true
+		}
+	}
+	return "", false
 }
 
 // hasStickyPrefix determines if s has one of the StickyPrefixes.
