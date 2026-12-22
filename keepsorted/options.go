@@ -354,7 +354,7 @@ func formatIntList(intVals []int) string {
 }
 
 func guessCommentMarker(startLine string) string {
-	startLine = strings.TrimSpace(strings.TrimPrefix(startLine, "\uFEFF"))
+	startLine = strings.TrimSpace(startLine)
 	for _, marker := range []string{"//", "#", "/*", "--", ";", "<!--"} {
 		if strings.HasPrefix(startLine, marker) {
 			return marker

@@ -222,11 +222,14 @@ func fix(fixer *keepsorted.Fixer, filenames []string, modifiedLines []keepsorted
 	ok = true
 
 	for _, fn := range filenames {
-		contents, err := read(fn)
+		contents, hasBOM, err := read(fn)
 		if err != nil {
 			return false, err
 		}
 		want, alreadyFixed, warnings := fixer.Fix(fn, contents, modifiedLines)
+		if hasBOM {
+			want = "\uFEFF" + want
+		}
 		if fn == stdin || !alreadyFixed {
 			if err := write(fn, want); err != nil {
 				return false, err
@@ -254,7 +257,7 @@ func fix(fixer *keepsorted.Fixer, filenames []string, modifiedLines []keepsorted
 func lint(fixer *keepsorted.Fixer, filenames []string, modifiedLines []keepsorted.LineRange) (ok bool, err error) {
 	var fs []*keepsorted.Finding
 	for _, fn := range filenames {
-		contents, err := read(fn)
+		contents, _, err := read(fn)
 		if err != nil {
 			return false, err
 		}
@@ -274,14 +277,19 @@ func lint(fixer *keepsorted.Fixer, filenames []string, modifiedLines []keepsorte
 	return false, nil
 }
 
-func read(fn string) (string, error) {
+func read(fn string) (contents string, hasBOM bool, err error) {
+	var b []byte
 	if fn == stdin {
-		b, err := io.ReadAll(os.Stdin)
-		return string(b), err
+		b, err = io.ReadAll(os.Stdin)
+	} else {
+		b, err = os.ReadFile(fn)
+	}
+	if err != nil {
+		return "", false, err
 	}
 
-	b, err := os.ReadFile(fn)
-	return string(b), err
+	contents, hasBOM = strings.CutPrefix(string(b), "\uFEFF")
+	return contents, hasBOM, nil
 }
 
 func write(fn string, s string) error {
