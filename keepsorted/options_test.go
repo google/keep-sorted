@@ -54,6 +54,18 @@ func TestBlockOptions(t *testing.T) {
 			},
 		},
 		{
+			name:           "CommentMarkerWithBOM",
+			commentMarker:  "\uFEFF// ",
+			in:             "",
+			defaultOptions: blockOptions{StickyComments: true},
+
+			want: blockOptions{
+				StickyComments: true,
+				StickyPrefixes: map[string]bool{"//": true},
+				commentMarker:  "//",
+			},
+		},
+		{
 			name:          "StickyComments",
 			commentMarker: "//",
 			in:            "sticky_comments=yes",
