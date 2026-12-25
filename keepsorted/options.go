@@ -238,8 +238,7 @@ func parseBlockOptions(commentMarker, options string, defaults blockOptions) (_ 
 		ret.setCommentMarker(cm)
 	}
 	// Look at longer prefixes first, in case one of these prefixes is a prefix of another.
-	longestFirst := comparing(func(s string) int { return len(s) }).reversed()
-	slices.SortFunc(ret.IgnorePrefixes, longestFirst)
+	slices.SortFunc(ret.IgnorePrefixes, longestPrefixFirst)
 
 	if warn := validate(&ret); len(warn) > 0 {
 		warns = append(warns, warn...)
@@ -704,6 +703,11 @@ type prefixOrder struct {
 	prefixes      []string
 }
 
+// longestPrefixFirst orders longer prefixes before shorter ones by rune count
+// rather than UTF-8 byte length, because case-insensitive matching advances
+// rune-by-rune and lowercasing can change a character's UTF-8 byte length.
+var longestPrefixFirst = comparing(utf8.RuneCountInString).reversed()
+
 func newPrefixOrder(opts blockOptions) *prefixOrder {
 	if len(opts.PrefixOrder) == 0 {
 		return nil
@@ -721,8 +725,7 @@ func newPrefixOrder(opts blockOptions) *prefixOrder {
 		prefixWeights[p] = i - len(opts.PrefixOrder)
 	}
 	// Sort prefixes longest -> shortest to find the most appropriate weight.
-	longestFirst := comparing(func(s string) int { return len(s) }).reversed()
-	prefixes := slices.SortedStableFunc(slices.Values(opts.PrefixOrder), longestFirst)
+	prefixes := slices.SortedStableFunc(slices.Values(opts.PrefixOrder), longestPrefixFirst)
 
 	return &prefixOrder{opts, prefixWeights, prefixes}
 }
