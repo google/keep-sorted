@@ -15,3 +15,14 @@ Comma separator with comments:
 "Baz"
 // Trailing comments
 // keep-sorted-test end
+
+Descending order with a trailing comment:
+// keep-sorted-test start order=desc newline_separated=yes
+Bar
+
+// Sticky comment
+Foo
+
+Baz
+// Trailing comment
+// keep-sorted-test end
