@@ -217,6 +217,66 @@ void alpha() {}
 void bravo() {}
 /* keep-sorted-test end */`,
 		},
+		{
+			name: "CaseInsensitiveIgnorePrefixesUnicodeInvertedByteLength",
+
+			in: `
+// keep-sorted-test start case=no ignore_prefixes=K,ka
+kaz
+kb
+// keep-sorted-test end`,
+
+			want: `
+// keep-sorted-test start case=no ignore_prefixes=K,ka
+kb
+kaz
+// keep-sorted-test end`,
+		},
+		{
+			name: "CaseInsensitivePrefixOrderUnicodeInvertedByteLength",
+
+			in: `
+// keep-sorted-test start case=no prefix_order=K,ka
+kaz
+kb
+// keep-sorted-test end`,
+
+			want: `
+// keep-sorted-test start case=no prefix_order=K,ka
+kb
+kaz
+// keep-sorted-test end`,
+		},
+		{
+			name: "CaseInsensitiveIgnorePrefixesUnicodeEqualByteLength",
+
+			in: `
+// keep-sorted-test start case=no ignore_prefixes=İ,ia
+iaz
+ib
+// keep-sorted-test end`,
+
+			want: `
+// keep-sorted-test start case=no ignore_prefixes=İ,ia
+ib
+iaz
+// keep-sorted-test end`,
+		},
+		{
+			name: "CaseInsensitivePrefixOrderUnicodeEqualByteLength",
+
+			in: `
+// keep-sorted-test start case=no prefix_order=İ,ia
+iaz
+ib
+// keep-sorted-test end`,
+
+			want: `
+// keep-sorted-test start case=no prefix_order=İ,ia
+ib
+iaz
+// keep-sorted-test end`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			initZerolog(t)
