@@ -366,6 +366,8 @@ func guessCommentMarker(startLine string) string {
 func (opts *blockOptions) setCommentMarker(marker string) {
 	opts.commentMarker = marker
 	if opts.StickyComments {
+		// The map may be shared with the default options, so don't modify it in place.
+		opts.StickyPrefixes = maps.Clone(opts.StickyPrefixes)
 		if opts.StickyPrefixes == nil {
 			opts.StickyPrefixes = make(map[string]bool)
 		}
