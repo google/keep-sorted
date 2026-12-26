@@ -371,6 +371,23 @@ func TestBlockOptions_ClonesDefaultOptions(t *testing.T) {
 	}
 }
 
+func TestBlockOptions_CommentMarkerDoesNotModifyDefaultOptions(t *testing.T) {
+	defaults := blockOptions{
+		StickyComments: true,
+		StickyPrefixes: map[string]bool{"@": true},
+	}
+	got, warns := parseBlockOptions("#", "", defaults)
+	if err := errors.Join(warns...); err != nil {
+		t.Errorf("parseBlockOptions() = %v", err)
+	}
+	if diff := cmp.Diff(map[string]bool{"@": true, "#": true}, got.StickyPrefixes); diff != "" {
+		t.Errorf("StickyPrefixes mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(map[string]bool{"@": true}, defaults.StickyPrefixes); diff != "" {
+		t.Errorf("defaults.StickyPrefixes was modified (-want +got):\n%s", diff)
+	}
+}
+
 func TestBlockOptions_ClonesDefaultOptions_Reflection(t *testing.T) {
 	defaults := blockOptions{}
 	defaultOpts := reflect.ValueOf(&defaults).Elem()
