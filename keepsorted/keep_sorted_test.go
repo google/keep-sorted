@@ -1022,6 +1022,34 @@ func TestLineSorting(t *testing.T) {
 			},
 		},
 		{
+			name: "CommentOnlyBlock_Descending_NewlineSeparated",
+
+			opts: func() blockOptions {
+				opts := blockOptions{
+					Order:            OrderDesc,
+					NewlineSeparated: 1,
+					StickyComments:   true,
+				}
+				opts.setCommentMarker("//")
+				return opts
+			}(),
+			in: []string{
+				"1",
+				"",
+				"2",
+				"",
+				"// trailing comment",
+			},
+
+			want: []string{
+				"2",
+				"",
+				"1",
+				"",
+				"// trailing comment",
+			},
+		},
+		{
 			name: "Prefix",
 
 			opts: blockOptions{

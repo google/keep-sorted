@@ -353,6 +353,8 @@ func (b block) sorted() (sorted []string, alreadySorted bool) {
 	if b.metadata.opts.Order == OrderDesc {
 		cmp = cmp.reversed()
 	}
+	// A trailing comment stays last in descending order, too.
+	cmp = compareCommentOnly.andThen(cmp)
 
 	if alreadySorted && wasNewlineSeparated && !removedDuplicate && slices.IsSortedFunc(groups, cmp) {
 		log.Printf("It was already sorted!")

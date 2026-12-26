@@ -40,8 +40,10 @@ type lineGroup struct {
 	access accessRecorder
 }
 
-var compareLineGroups = comparingFunc((*lineGroup).commentOnly, falseFirst()).
-	andThen(comparingFunc((*lineGroup).regexTokens, lexicographically(compareRegexTokens))).
+// compareCommentOnly puts trailing comments after everything else.
+var compareCommentOnly = comparingFunc((*lineGroup).commentOnly, falseFirst())
+
+var compareLineGroups = comparingFunc((*lineGroup).regexTokens, lexicographically(compareRegexTokens)).
 	andThen(comparing((*lineGroup).joinedLines)).
 	andThen(comparing((*lineGroup).joinedComment))
 
