@@ -21,6 +21,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,6 +87,7 @@ var (
 	operations = map[string]operation{
 		"lint": lint,
 		"fix":  fix,
+		"diff": diff,
 	}
 )
 
@@ -233,22 +235,67 @@ func fix(fixer *keepsorted.Fixer, filenames []string, modifiedLines []keepsorted
 			}
 		}
 
-		for _, warn := range warnings {
+		if len(warnings) > 0 {
 			ok = false
-			log := log.Warn()
-			if warn.Path != stdin {
-				log = log.Str("file", warn.Path)
-			}
-			if warn.Lines.Start == warn.Lines.End {
-				log = log.Int("line", warn.Lines.Start)
-			} else {
-				log = log.Ints("[start,end]", []int{warn.Lines.Start, warn.Lines.End})
-			}
-			log.Msg(warn.Message)
+			logWarnings(warnings)
 		}
 	}
 
 	return ok, nil
+}
+
+func diff(fixer *keepsorted.Fixer, filenames []string, modifiedLines []keepsorted.LineRange) (ok bool, err error) {
+	return diffTo(fixer, filenames, modifiedLines, os.Stdout)
+}
+
+func diffTo(fixer *keepsorted.Fixer, filenames []string, modifiedLines []keepsorted.LineRange, out io.Writer) (ok bool, err error) {
+	ok = true
+
+	for _, fn := range filenames {
+		contents, err := read(fn)
+		if err != nil {
+			return false, err
+		}
+		want, alreadyFixed, warnings := fixer.Fix(fn, contents, modifiedLines)
+		if !alreadyFixed && want != contents {
+			ok = false
+			oldName, newName := diffFileNames(fn)
+			d := unifiedDiff(oldName, newName, contents, want)
+			if _, err := io.WriteString(out, d); err != nil {
+				return false, fmt.Errorf("could not write diff to stdout: %w", err)
+			}
+		}
+
+		if len(warnings) > 0 {
+			ok = false
+			logWarnings(warnings)
+		}
+	}
+
+	return ok, nil
+}
+
+func diffFileNames(fn string) (oldName, newName string) {
+	if fn == stdin {
+		return stdin, stdin
+	}
+	slashFn := strings.TrimLeft(filepath.ToSlash(filepath.Clean(fn)), "/")
+	return "a/" + slashFn, "b/" + slashFn
+}
+
+func logWarnings(warnings []*keepsorted.Finding) {
+	for _, warn := range warnings {
+		l := log.Warn()
+		if warn.Path != stdin {
+			l = l.Str("file", warn.Path)
+		}
+		if warn.Lines.Start == warn.Lines.End {
+			l = l.Int("line", warn.Lines.Start)
+		} else {
+			l = l.Ints("[start,end]", []int{warn.Lines.Start, warn.Lines.End})
+		}
+		l.Msg(warn.Message)
+	}
 }
 
 func lint(fixer *keepsorted.Fixer, filenames []string, modifiedLines []keepsorted.LineRange) (ok bool, err error) {
