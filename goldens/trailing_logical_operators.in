@@ -1,0 +1,27 @@
+Logical AND list:
+// keep-sorted-test start
+zebra &&
+apple &&
+banana
+// keep-sorted-test end
+
+Logical OR list with trailing comments:
+// keep-sorted-test start
+zebra ||  // Z
+apple ||  // A
+banana    // B
+// keep-sorted-test end
+
+Mixed operators stay unchanged by normalization:
+// keep-sorted-test start
+zebra &&
+apple &&
+banana ||
+// keep-sorted-test end
+
+Descending order with logical AND:
+// keep-sorted-test start order=desc
+apple &&
+banana &&
+zebra
+// keep-sorted-test end

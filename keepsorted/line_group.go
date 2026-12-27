@@ -629,59 +629,113 @@ func (lg *lineGroup) lastCodeLine() (last codeLine, ok bool) {
 	return last, ok
 }
 
-// hasTrailingComma reports whether the last code line of lg ends with a comma,
-// ignoring any trailing comment.
+// hasTrailingComma reports whether c ends with a comma, ignoring any trailing
+// comment.
 //
 // A comma followed only by whitespace, like `a, `, doesn't count: removing the
 // comma from `a, ` and from `a ,` gives the same line, so the comma couldn't be
 // put back where it was.
-func (lg *lineGroup) hasTrailingComma() bool {
-	last, _ := lg.lastCodeLine()
-	return last.hasTrailingComma()
-}
-
-// hasTrailingComma reports whether c ends with a comma, as defined by
-// lineGroup.hasTrailingComma.
 func (c codeLine) hasTrailingComma() bool {
 	return strings.HasSuffix(c.code, ",") && (c.tail == "" || strings.TrimSpace(c.tail) != "")
 }
 
-// addTrailingComma adds a comma after the code on the last code line of lg,
-// which must exist.
+// hasTrailingLogicalOp reports whether c ends with op as a trailing logical
+// operator (not unterminated, not followed only by whitespace, and preceded by
+// non-operator code), returning the horizontal whitespace immediately before op.
+func (c codeLine) hasTrailingLogicalOp(op string) (string, bool) {
+	if c.unterminated || (c.tail != "" && strings.TrimSpace(c.tail) == "") {
+		return "", false
+	}
+	before, found := strings.CutSuffix(c.code, op)
+	if !found {
+		return "", false
+	}
+	trimmedBefore := strings.TrimRightFunc(before, unicode.IsSpace)
+	if trimmedBefore == "" {
+		return "", false
+	}
+	prev, _ := utf8.DecodeLastRuneInString(trimmedBefore)
+	if strings.ContainsRune("&|!=<>", prev) {
+		return "", false
+	}
+	return before[len(trimmedBefore):], true
+}
+
+// canNormalizeWithLogicalOp reports whether c is a safe final element for
+// logical-operator normalization.
+func (c codeLine) canNormalizeWithLogicalOp() bool {
+	if c.unterminated {
+		return false
+	}
+	lastRune, _ := utf8.DecodeLastRuneInString(c.code)
+	return !strings.ContainsRune(",&|;!=<>", lastRune)
+}
+
+// addTrailingSeparator appends ws+op after the code on the last code line of
+// lg, which must exist.
 //
-// If the line has a trailing comment, the comma goes right after the code. It
-// replaces a space before the comment if more whitespace follows that space, so
-// that the comment doesn't move: a space is as wide as the comma, while a tab
-// isn't. Without a trailing comment, the comma goes at the end of the line.
-func (lg *lineGroup) addTrailingComma() {
+// If the line has a trailing comment, ws+op goes right after the code,
+// consuming matching padding before the comment (keeping at least one
+// whitespace rune) so aligned comments and repeated tab-padded passes stay
+// stable.
+func (lg *lineGroup) addTrailingSeparator(ws, op string) {
 	last, _ := lg.lastCodeLine()
 	lg.access = accessRecorder{}
+	sep := ws + op
 	if strings.TrimSpace(last.tail) == "" {
-		lg.lines[last.index] += ","
+		if op == "," {
+			lg.lines[last.index] += sep
+		} else {
+			lg.lines[last.index] = last.code + sep
+		}
 		return
 	}
 	tail := last.tail
-	if strings.HasPrefix(tail, " ") {
-		if r, _ := utf8.DecodeRuneInString(tail[1:]); unicode.IsSpace(r) {
+	if strings.Contains(ws, "\t") {
+		if after, ok := strings.CutPrefix(tail, ws); ok {
+			if r, _ := utf8.DecodeRuneInString(after); unicode.IsSpace(r) {
+				tail = after
+			}
+		}
+	} else {
+		for range utf8.RuneCountInString(sep) {
+			if !strings.HasPrefix(tail, " ") {
+				break
+			}
+			if r, _ := utf8.DecodeRuneInString(tail[1:]); !unicode.IsSpace(r) {
+				break
+			}
 			tail = tail[1:]
 		}
 	}
-	lg.lines[last.index] = last.code + "," + tail
+	lg.lines[last.index] = last.code + sep + tail
 }
 
-// removeTrailingComma removes the comma after the code on the last code line
-// of lg, which must exist.
+// removeTrailingSeparator removes op (and, for non-comma operators, any
+// horizontal whitespace immediately preceding it) from the last code line of
+// lg, which must exist.
 //
-// If whitespace separates the comma from a trailing comment, the comma is
-// replaced with a space so that the comment doesn't move.
-func (lg *lineGroup) removeTrailingComma() {
+// If whitespace separates the operator from a trailing comment, padding matching
+// the removed separator is inserted so the comment stays aligned.
+func (lg *lineGroup) removeTrailingSeparator(op string) {
 	last, _ := lg.lastCodeLine()
+	before := strings.TrimSuffix(last.code, op)
+	ws := ""
+	if op != "," {
+		trimmed := strings.TrimRightFunc(before, unicode.IsSpace)
+		ws = before[len(trimmed):]
+		before = trimmed
+	}
 	tail := last.tail
 	if r, _ := utf8.DecodeRuneInString(tail); unicode.IsSpace(r) && strings.TrimSpace(tail) != "" {
-		tail = " " + tail
+		if strings.Contains(ws, "\t") {
+			tail = ws + tail
+		} else {
+			tail = strings.Repeat(" ", utf8.RuneCountInString(ws)+utf8.RuneCountInString(op)) + tail
+		}
 	}
 	lg.access = accessRecorder{}
-	lg.lines[last.index] = strings.TrimSuffix(last.code, ",") + tail
+	lg.lines[last.index] = before + tail
 }
 
 func (lg *lineGroup) commentOnly() bool {

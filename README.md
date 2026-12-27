@@ -1201,6 +1201,38 @@ marker as the start directive.
 </tr>
 </table>
 
+keep-sorted applies the same handling to lists joined by uniform trailing
+`&&` or `||` operators when every element except the last ends with the same
+operator:
+
+<table border="0">
+<tr>
+<td>
+
+```
+zebra &&
+apple &&
+banana
+```
+
+</td>
+<td>
+
+```
+// keep-sorted start
+apple &&
+banana &&
+zebra
+// keep-sorted end
+```
+
+</td>
+</tr>
+</table>
+
+Only use this on boolean expressions whose operand order does not affect
+short-circuit behavior or side effects.
+
 ### How does keep-sorted handle long strings that a formatter splits over multiple lines?
 
 Formatters like clang-format split long string literals into adjacent string

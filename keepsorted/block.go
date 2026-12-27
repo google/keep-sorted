@@ -298,7 +298,7 @@ func (b block) sorted() (sorted []string, alreadySorted bool) {
 		// (sorted last by commentOnly) so that it gets a separator too.
 		groups, trailing = splitTrailingBlank(groups)
 	}
-	trimTrailingComma := handleTrailingComma(groups)
+	trimTrailingSeparator := handleTrailingSeparator(groups)
 
 	numNewlines := int(b.metadata.opts.NewlineSeparated)
 	wasNewlineSeparated := true
@@ -385,7 +385,7 @@ func (b block) sorted() (sorted []string, alreadySorted bool) {
 		}
 	}
 
-	trimTrailingComma(groups)
+	trimTrailingSeparator(groups)
 
 	if b.metadata.opts.NewlineSeparated > 0 {
 		var separated []*lineGroup
@@ -477,21 +477,34 @@ func isAllEmpty(lg *lineGroup) bool {
 	return len(lg.comment) == 0 && hasOnlyBlankLines(lg)
 }
 
-// handleTrailingComma handles the special case that all lines of a sorted segment are terminated
-// by a comma except for the final element; in this case, we add a ',' to the
-// last linegroup and strip it again after sorting.
-func handleTrailingComma(lgs []*lineGroup) (trimTrailingComma func([]*lineGroup)) {
-	var dataGroups []*lineGroup
+type codeGroup struct {
+	lg   *lineGroup
+	last codeLine
+}
+
+// handleTrailingSeparator handles the special case where every data-containing
+// line group except the final one ends with a uniform separator (',', '&&', or
+// '||'): it temporarily appends the separator to the last group before
+// deduplication and sorting, then removes it from whichever group ends up last.
+func handleTrailingSeparator(lgs []*lineGroup) (trimTrailingSeparator func([]*lineGroup)) {
+	var dataGroups []codeGroup
 	for _, lg := range lgs {
-		if lg.hasCode() {
-			dataGroups = append(dataGroups, lg)
+		if last, ok := lg.lastCodeLine(); ok {
+			dataGroups = append(dataGroups, codeGroup{lg, last})
 		}
 	}
+	if len(dataGroups) < 2 {
+		return func([]*lineGroup) {}
+	}
+	ws, op, ok := trailingSeparatorToNormalize(dataGroups)
+	if !ok {
+		return func([]*lineGroup) {}
+	}
 
-	if n := len(dataGroups); n > 1 && allHaveTrailingComma(dataGroups[0:n-1]) && !dataGroups[n-1].hasTrailingComma() {
-		last := dataGroups[n-1]
+	last := dataGroups[len(dataGroups)-1].lg
+	if op == "," {
 		original := slices.Clone(last.lines)
-		last.addTrailingComma()
+		last.addTrailingSeparator("", ",")
 
 		return func(lgs []*lineGroup) {
 			for i := len(lgs) - 1; i >= 0; i-- {
@@ -499,26 +512,101 @@ func handleTrailingComma(lgs []*lineGroup) (trimTrailingComma func([]*lineGroup)
 					continue
 				}
 				if lgs[i] == last {
-					// The same element is still last: Restore it exactly as it was,
-					// since removeTrailingComma doesn't exactly undo addTrailingComma
-					// (e.g. with a single space before a trailing comment).
+					// Restore verbatim since removeTrailingSeparator doesn't
+					// exactly undo addTrailingSeparator (e.g. single space
+					// before a trailing comment).
 					last.lines = original
 				} else {
-					lgs[i].removeTrailingComma()
+					lgs[i].removeTrailingSeparator(",")
 				}
 				return
 			}
 		}
 	}
 
-	return func([]*lineGroup) {}
+	originals := make(map[*lineGroup][]string, len(dataGroups))
+	for _, g := range dataGroups {
+		originals[g.lg] = slices.Clone(g.lg.lines)
+	}
+	// Canonicalize pre-operator spacing to a single space and normalize
+	// block-comment placement on every group before deduplication,
+	// already-sorted checks, and sorting so incidental whitespace or duplicate
+	// removal cannot alter comparison keys across passes; trimTrailingSeparator
+	// restores original formatting and applies ws when rendering the former last.
+	const cmpWS = " "
+	for _, g := range dataGroups[:len(dataGroups)-1] {
+		g.lg.removeTrailingSeparator(op)
+		g.lg.addTrailingSeparator(cmpWS, op)
+	}
+	last.addTrailingSeparator(ws, op)
+	last.removeTrailingSeparator(op)
+	last.addTrailingSeparator(cmpWS, op)
+
+	return func(lgs []*lineGroup) {
+		lastCodeIdx := -1
+		for i := len(lgs) - 1; i >= 0; i-- {
+			if lgs[i].hasCode() {
+				lastCodeIdx = i
+				break
+			}
+		}
+		for i, lg := range lgs {
+			orig, ok := originals[lg]
+			if !ok {
+				continue
+			}
+			if i == lastCodeIdx {
+				lg.lines = orig
+				if lg != last {
+					lg.removeTrailingSeparator(op)
+				}
+			} else if lg == last {
+				if ws != cmpWS {
+					lg.lines = orig
+					lg.addTrailingSeparator(ws, op)
+				}
+			} else {
+				lg.lines = orig
+			}
+		}
+	}
 }
 
-func allHaveTrailingComma(lgs []*lineGroup) bool {
-	for _, lg := range lgs {
-		if !lg.hasTrailingComma() {
+func trailingSeparatorToNormalize(dataGroups []codeGroup) (ws, op string, ok bool) {
+	prefix := dataGroups[:len(dataGroups)-1]
+	last := dataGroups[len(dataGroups)-1].last
+	if allHaveTrailingComma(prefix) && !last.hasTrailingComma() {
+		return "", ",", true
+	}
+	for _, op := range []string{"&&", "||"} {
+		if ws, ok := logicalOpSpacing(prefix, op); ok && last.canNormalizeWithLogicalOp() {
+			return ws, op, true
+		}
+	}
+	return "", "", false
+}
+
+func allHaveTrailingComma(groups []codeGroup) bool {
+	for _, g := range groups {
+		if !g.last.hasTrailingComma() {
 			return false
 		}
 	}
 	return true
+}
+
+func logicalOpSpacing(groups []codeGroup, op string) (string, bool) {
+	var ws string
+	for i, g := range groups {
+		w, ok := g.last.hasTrailingLogicalOp(op)
+		if !ok {
+			return "", false
+		}
+		if i == 0 {
+			ws = w
+		} else if w != ws {
+			ws = " "
+		}
+	}
+	return ws, true
 }
