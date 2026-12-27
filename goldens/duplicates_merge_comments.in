@@ -32,3 +32,14 @@ bar
 // Shared footer
 foo
 // keep-sorted-test end
+
+Comments followed by a blank line don't belong to duplicate items:
+// keep-sorted-test start remove_duplicates=merge_comments
+// Keep in sync with deploy.yaml.
+
+foo
+
+// Temporary, remove after the migration.
+
+bar
+// keep-sorted-test end

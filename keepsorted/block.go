@@ -308,7 +308,8 @@ func (b block) sorted() (sorted []string, alreadySorted bool) {
 		seenComments := map[string]map[string]bool{}
 		var deduped []*lineGroup
 		for _, lg := range groups {
-			if b.metadata.opts.RemoveDuplicates == DuplicateResolutionTrue {
+			// Line groups without code aren't duplicate items, so their comments count, too.
+			if b.metadata.opts.RemoveDuplicates == DuplicateResolutionTrue || hasOnlyBlankLines(lg) {
 				if s := lg.String(); !seenStrings[s] {
 					seenStrings[s] = true
 					deduped = append(deduped, lg)
