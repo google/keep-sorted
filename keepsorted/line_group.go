@@ -131,7 +131,10 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 		if metadata.opts.GroupEndRegex != nil {
 			// For GroupEndRegex, the line should always be included in the
 			// group including prior lines, but possibly terminate it.
-			return true, matchesAnyRegex(l, metadata.opts.GroupEndRegex)
+			// With newline_separated, a blank line between two groups is a
+			// separator, not the first line of the next group.
+			separator := metadata.opts.NewlineSeparated > 0 && commentRange.empty() && lineRange.empty() && strings.TrimSpace(l) == ""
+			return true, separator || matchesAnyRegex(l, metadata.opts.GroupEndRegex)
 		}
 		return false, false
 	}

@@ -66,3 +66,19 @@ AS (
   x + 1
 );
 # keep-sorted-test end
+
+# keep-sorted-test start group_end_regex=;$ newline_separated=yes
+CREATE TABLE Bar(
+  x INT64
+);
+
+CREATE TABLE Baz(
+  x INT64
+);
+
+# Foo's comment stays with Foo.
+
+CREATE TABLE Foo(
+  x INT64
+);
+# keep-sorted-test end

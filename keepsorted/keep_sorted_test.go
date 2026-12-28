@@ -15,6 +15,7 @@
 package keepsorted
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -1983,6 +1984,57 @@ func TestLineSorting(t *testing.T) {
 				"",
 				"",
 				"C",
+			},
+			wantAlreadySorted: true,
+		},
+		{
+			name: "NewlineSeparated_GroupEndRegex",
+
+			opts: blockOptions{
+				NewlineSeparated: 1,
+				GroupEndRegex:    []*regexp.Regexp{regexp.MustCompile("^END")},
+			},
+			in: []string{
+				"BEGIN B",
+				"END",
+				"",
+				"BEGIN A",
+				"",
+				"END",
+			},
+
+			want: []string{
+				"BEGIN A",
+				"",
+				"END",
+				"",
+				"BEGIN B",
+				"END",
+			},
+		},
+		{
+			name: "NewlineSeparated_GroupEndRegex_AlreadySorted",
+
+			opts: blockOptions{
+				NewlineSeparated: 2,
+				GroupEndRegex:    []*regexp.Regexp{regexp.MustCompile("^END")},
+			},
+			in: []string{
+				"BEGIN A",
+				"END",
+				"",
+				"",
+				"BEGIN B",
+				"END",
+			},
+
+			want: []string{
+				"BEGIN A",
+				"END",
+				"",
+				"",
+				"BEGIN B",
+				"END",
 			},
 			wantAlreadySorted: true,
 		},
