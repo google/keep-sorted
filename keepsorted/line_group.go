@@ -93,7 +93,9 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 	var initialIndent *int
 	// Counts the number of unmatched start directives we've seen in the current group.
 	// We will include entire keep-sorted blocks as grouped lines to avoid
-	// breaking nested keep-sorted blocks that don't have indentation.
+	// breaking nested keep-sorted blocks that don't have indentation. This applies
+	// with group=no, too: otherwise the directives of a nested block would be
+	// sorted like any other line or comment.
 	var numUnmatchedStartDirectives int
 
 	// block=yes: The code block that we're constructing until we have matched braces and quotations.
@@ -111,12 +113,15 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 	}
 	// Determines whether the current group should accept the next line.
 	shouldAddToGroup := func(i int, l string) bool {
+		if numUnmatchedStartDirectives > 0 {
+			return true
+		}
 		if !metadata.opts.Group {
 			return false
 		}
 
 		increasedIndent := !lineRange.empty() && initialIndent != nil && indents[i] > *initialIndent
-		return increasedIndent || numUnmatchedStartDirectives > 0 || metadata.opts.hasGroupPrefix(l)
+		return increasedIndent || metadata.opts.hasGroupPrefix(l)
 	}
 	// Determines whether the current line should be part of a regex-delimited
 	// group including any prior lines already visited.
@@ -148,9 +153,7 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 		if metadata.opts.Block {
 			block.append(l, metadata.opts)
 		}
-		if metadata.opts.Group {
-			countStartDirectives(l)
-		}
+		countStartDirectives(l)
 
 		if metadata.opts.Group && initialIndent == nil {
 			initialIndent = &indents[i]
@@ -194,13 +197,11 @@ func groupLines(lines []string, metadata blockMetadata) []*lineGroup {
 			}
 
 			commentRange.append(i)
-			if metadata.opts.Group {
-				// Note: This line will not count end directives. If this call ever
-				// finds a start directive, it will set numUnmatchedStartDirectives > 0
-				// and then we will enter the shouldAddToGroup branch above where we'll
-				// count end directives via its appendLine call.
-				countStartDirectives(l)
-			}
+			// Note: This line will not count end directives. If this call ever
+			// finds a start directive, it will set numUnmatchedStartDirectives > 0
+			// and then we will enter the shouldAddToGroup branch above where we'll
+			// count end directives via its appendLine call.
+			countStartDirectives(l)
 		} else if addToGroup, finishGroupAfter := shouldAddToRegexDelimitedGroup(l); addToGroup {
 			appendLine(i, l)
 			if finishGroupAfter {
