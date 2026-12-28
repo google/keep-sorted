@@ -193,6 +193,29 @@ foo
 // keep-sorted-test end`,
 		},
 		{
+			name: "NestedBlock_GroupNo",
+
+			in: `
+// keep-sorted-test start group=no sticky_comments=yes
+d
+// keep-sorted-test start
+c
+b
+// keep-sorted-test end
+a
+// keep-sorted-test end`,
+
+			want: `
+// keep-sorted-test start group=no sticky_comments=yes
+a
+// keep-sorted-test start
+b
+c
+// keep-sorted-test end
+d
+// keep-sorted-test end`,
+		},
+		{
 			name: "BlockCommentDirectiveWithMarkdownDocComments",
 
 			in: `
