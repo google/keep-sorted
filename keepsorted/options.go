@@ -618,23 +618,23 @@ func (opts blockOptions) maybeParseNumeric(s string) numericTokens {
 	return t
 }
 
-func (opts blockOptions) startOffset() int {
+func (opts blockOptions) startOffset() lineOffset {
 	if len(opts.SkipLines) == 2 {
-		return max(opts.SkipLines[0], opts.SkipLines[1])
+		return lineOffset(max(opts.SkipLines[0], opts.SkipLines[1]))
 	} else if len(opts.SkipLines) == 1 {
 		if opts.SkipLines[0] > 0 {
-			return opts.SkipLines[0]
+			return lineOffset(opts.SkipLines[0])
 		}
 	}
 	return 0
 }
 
-func (opts blockOptions) endOffset() int {
+func (opts blockOptions) endOffset() lineOffset {
 	if len(opts.SkipLines) == 2 {
-		return min(opts.SkipLines[0], opts.SkipLines[1])
+		return lineOffset(min(opts.SkipLines[0], opts.SkipLines[1]))
 	} else if len(opts.SkipLines) == 1 {
 		if opts.SkipLines[0] < 0 {
-			return opts.SkipLines[0]
+			return lineOffset(opts.SkipLines[0])
 		}
 	}
 	return 0

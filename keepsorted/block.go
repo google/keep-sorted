@@ -26,7 +26,7 @@ import (
 type block struct {
 	metadata blockMetadata
 
-	start, end int
+	start, end lineNumber
 	// lines are the content of this block from the original file.
 	//
 	// Do not modify this slice:
@@ -46,7 +46,7 @@ type blockMetadata struct {
 }
 
 type incompleteBlock struct {
-	line int
+	line lineNumber
 	dir  directive
 }
 
@@ -68,12 +68,12 @@ const (
 // include is a function that lets the caller determine if a particular block
 // should be included in the result. Mostly useful for filtering keep-sorted
 // blocks to just the ones that were modified by the currently CL.
-func (f *Fixer) newBlocks(filename string, lines []string, offset int, include func(start, end int) bool) (_ []block, _ []incompleteBlock, warnings []*Finding) {
+func (f *Fixer) newBlocks(filename string, lines []string, offset lineOffset, include func(start, end lineNumber) bool) (_ []block, _ []incompleteBlock, warnings []*Finding) {
 	var blocks []block
 	var incompleteBlocks []incompleteBlock
 
 	type startLine struct {
-		index int
+		index lineIndex
 		line  string
 	}
 	// starts is a stack of startLines.
@@ -92,15 +92,15 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 	for i, l := range lines {
 		openBefore[i] = len(starts)
 		if strings.Contains(l, f.startDirective) {
-			starts = append(starts, startLine{i, l})
+			starts = append(starts, startLine{lineIndex(i), l})
 		} else if strings.Contains(l, f.endDirective) {
 			if len(starts) == 0 {
-				incompleteBlocks = append(incompleteBlocks, incompleteBlock{i + offset, endDirective})
+				incompleteBlocks = append(incompleteBlocks, incompleteBlock{lineIndex(i).toLineNumber(offset), endDirective})
 				continue
 			}
 			start := starts[len(starts)-1]
 			starts = starts[0 : len(starts)-1]
-			endIndex := i
+			endIndex := lineIndex(i)
 
 			// Keep any blank lines leading up to the end tag by simply excluding
 			// them from being sorted (any at the beginning should already be sorted
@@ -114,14 +114,14 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 				endIndex--
 			}
 
-			if !include(start.index+offset, endIndex+offset) {
+			if !include(start.index.toLineNumber(offset), endIndex.toLineNumber(offset)) {
 				continue
 			}
 
 			commentMarker, options, _ := strings.Cut(start.line, f.startDirective)
 			opts, optionWarnings := parseBlockOptions(commentMarker, options, f.defaultOptions)
 			for _, warn := range optionWarnings {
-				warnings = append(warnings, finding(filename, start.index+offset, start.index+offset, warn.Error()))
+				warnings = append(warnings, finding(filename, start.index.toLineNumber(offset), start.index.toLineNumber(offset), warn.Error()))
 			}
 
 			// Top-level keep-sorted directives have depth 0. Nested keep-sorted
@@ -143,8 +143,15 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 			}
 
 			// The lines that skip_lines leaves to sort are lines[first+1:last].
-			first, last := start.index+opts.startOffset(), endIndex+opts.endOffset()
-			skipped := fmt.Sprintf("skip_lines [%d+%d,%d-%d]", start.index+offset, opts.startOffset(), endIndex+offset, -opts.endOffset())
+			first := start.index.addOffset(opts.startOffset())
+			last := endIndex.addOffset(opts.endOffset())
+			skipped := fmt.Sprintf(
+				"skip_lines [%d+%d,%d-%d]",
+				start.index.toLineNumber(offset),
+				opts.startOffset(),
+				endIndex.toLineNumber(offset),
+				-opts.endOffset(),
+			)
 			var problem string
 			switch {
 			case first >= last:
@@ -157,7 +164,12 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 				problem = skipped + " skips part of a nested block, so this block is not sorted"
 			}
 			if problem != "" {
-				warnings = append(warnings, finding(filename, start.index+offset, endIndex+offset, problem))
+				warnings = append(warnings, finding(
+					filename,
+					start.index.toLineNumber(offset),
+					endIndex.toLineNumber(offset),
+					problem,
+				))
 				// This block won't be sorted, but its nested blocks still are.
 				orphanedBlocks = append(orphanedBlocks, nested...)
 				continue
@@ -167,7 +179,7 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 			// Its nested blocks in the lines that skip_lines skips are orphaned.
 			var inside, outside []block
 			for _, n := range slices.Concat(orphanedBlocks, nested) {
-				if first+offset <= n.start && n.end < last+offset {
+				if first.toLineNumber(offset) <= n.start && n.end < last.toLineNumber(offset) {
 					inside = append(inside, n)
 				} else {
 					outside = append(outside, n)
@@ -182,8 +194,8 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 					endDirective:   f.endDirective,
 					opts:           opts,
 				},
-				start:        first + offset,
-				end:          last + offset,
+				start:        first.toLineNumber(offset),
+				end:          last.toLineNumber(offset),
 				lines:        lines[first+1 : last],
 				nestedBlocks: inside,
 			}
@@ -203,7 +215,7 @@ func (f *Fixer) newBlocks(filename string, lines []string, offset int, include f
 	}
 	if len(starts) > 0 {
 		for _, st := range starts {
-			incompleteBlocks = append(incompleteBlocks, incompleteBlock{st.index + offset, startDirective})
+			incompleteBlocks = append(incompleteBlocks, incompleteBlock{st.index.toLineNumber(offset), startDirective})
 		}
 		// There were some unfinished start directives. They might've caused some
 		// blocks to be incorrectly considered nested.
@@ -252,16 +264,16 @@ func (b block) sorted() (sorted []string, alreadySorted bool) {
 				continue
 			}
 
-			offset := nested.start - b.start
+			offset := nested.start.distanceFrom(b.start)
 			// Unchanged prefix of lines.
 			lineChunks = append(lineChunks, lines[cursor:offset])
-			numLines += offset - cursor
+			numLines += int(offset) - cursor
 			// The piece of the nested block that changed.
 			lineChunks = append(lineChunks, res.lines)
 			numLines += len(res.lines)
 
 			// Advance cursor to the end of the nested block within lines.
-			cursor = offset + len(nested.lines)
+			cursor = int(offset) + len(nested.lines)
 		}
 
 		if rem := lines[cursor:]; len(rem) > 0 {

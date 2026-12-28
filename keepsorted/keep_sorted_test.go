@@ -465,7 +465,7 @@ func TestCreatingBlocks(t *testing.T) {
 		name string
 
 		in      string
-		include func(start, end int) bool
+		include func(start, end lineNumber) bool
 
 		wantBlocks           []block
 		wantIncompleteBlocks []incompleteBlock
@@ -562,7 +562,7 @@ baz
 // keep-sorted-test end
 dog
 cat`,
-			include: func(start, end int) bool {
+			include: func(start, end lineNumber) bool {
 				return start < 4 && 4 < end
 			},
 
@@ -887,7 +887,7 @@ i
 		t.Run(tc.name, func(t *testing.T) {
 			initZerolog(t)
 			if tc.include == nil {
-				tc.include = func(start, end int) bool { return true }
+				tc.include = func(start, end lineNumber) bool { return true }
 			}
 
 			gotBlocks, gotIncompleteBlocks, gotWarnings := New("keep-sorted-test", BlockOptions{}).newBlocks("unused-filename", strings.Split(tc.in, "\n"), 0, tc.include)
@@ -2585,7 +2585,7 @@ func messages(fs []*Finding) []string {
 	return ret
 }
 
-func automaticReplacement(start, end int, s string) Fix {
+func automaticReplacement(start, end lineNumber, s string) Fix {
 	repl := replacement(start, end, s)
 	repl.automatic = true
 	return repl

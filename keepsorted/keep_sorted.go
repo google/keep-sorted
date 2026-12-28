@@ -188,9 +188,9 @@ func (f *Fixer) findings(filename string, contents []string, ending string, modi
 	return fs
 }
 
-func includeModifiedLines(modifiedLines []LineRange) func(start, end int) bool {
+func includeModifiedLines(modifiedLines []LineRange) func(start, end lineNumber) bool {
 	if modifiedLines == nil {
-		return func(_, _ int) bool {
+		return func(_, _ lineNumber) bool {
 			return true
 		}
 	}
@@ -198,8 +198,8 @@ func includeModifiedLines(modifiedLines []LineRange) func(start, end int) bool {
 	for _, lr := range modifiedLines {
 		t.Add(lr)
 	}
-	return func(start, end int) bool {
-		return len(t.Query(LineRange{start, end})) != 0
+	return func(start, end lineNumber) bool {
+		return len(t.Query(lineRange(start, end))) != 0
 	}
 }
 
@@ -210,7 +210,7 @@ func linesToString(lines []string, ending string) string {
 	return strings.Join(lines, ending) + ending
 }
 
-func finding(filename string, start, end int, msg string, fixes ...Fix) *Finding {
+func finding(filename string, start, end lineNumber, msg string, fixes ...Fix) *Finding {
 	return &Finding{
 		Path:    filename,
 		Lines:   lineRange(start, end),
@@ -219,7 +219,7 @@ func finding(filename string, start, end int, msg string, fixes ...Fix) *Finding
 	}
 }
 
-func replacement(start, end int, s string) Fix {
+func replacement(start, end lineNumber, s string) Fix {
 	return Fix{
 		Replacements: []Replacement{
 			{
@@ -230,10 +230,10 @@ func replacement(start, end int, s string) Fix {
 	}
 }
 
-func lineRange(start, end int) LineRange {
+func lineRange(start, end lineNumber) LineRange {
 	return LineRange{
-		Start: start,
-		End:   end,
+		Start: int(start),
+		End:   int(end),
 	}
 }
 
