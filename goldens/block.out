@@ -157,3 +157,12 @@ some_build_rule(
     src = "another-source",
 )
 // keep-sorted-test end
+
+# Nix style code with apostrophes in names
+# keep-sorted-test start block=yes
+default = pkgs.hello;
+fmt = inputs'.treefmt.lib.mkWrapper {
+  package = self'.packages.treefmt;
+};
+shell = pkgs.bash;
+# keep-sorted-test end

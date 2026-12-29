@@ -536,7 +536,11 @@ func (cs *codeScanner) scan(line string, f func(i int, r rune, quoted bool)) {
 			i += len(cs.marker)
 			continue
 		}
-		if q := findQuote(line, i); q != "" && (cs.expectedQuote == "" || q == cs.expectedQuote) {
+		q := findQuote(line, i)
+		if q == "'" && cs.expectedQuote == "" && isApostrophe(line, i) {
+			q = ""
+		}
+		if q != "" && (cs.expectedQuote == "" || q == cs.expectedQuote) {
 			// q opens or closes a quoted string. Quotes are ASCII.
 			for k := range len(q) {
 				f(i+k, rune(q[k]), true)
@@ -571,6 +575,16 @@ func findQuote(s string, i int) string {
 		}
 	}
 	return ""
+}
+
+// isApostrophe reports whether the single quote at index i in line is part of a
+// word or number, like in don't, inputs' (a Nix name), or 10'000 (a C++
+// number), instead of the start of a string.
+//
+// A string can have a prefix, like f'...' or u8'...', but then it ends on the
+// same line, so there's another single quote.
+func isApostrophe(line string, i int) bool {
+	return !strings.Contains(line[i+1:], "'") && endsWithWordChar.MatchString(line[:i])
 }
 
 // isEscaped reports whether the byte at index i in s is escaped by an odd

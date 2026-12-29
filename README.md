@@ -256,6 +256,10 @@ allows for sorting data such as Go structs and JSON objects.
 > ```
 > ````
 
+> Note: A single quote right after an ASCII letter, digit, or underscore, like
+> in `don't` or `10'000`, only begins a string literal if there's another single
+> quote on the same line.
+
 > Note: angle brackets (`<` and `>`) are not supported by block mode due to
 > being used for mathematical expressions in an unbalanced format.
 

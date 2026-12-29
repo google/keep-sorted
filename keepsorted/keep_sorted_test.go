@@ -2333,6 +2333,26 @@ func TestLineGrouping(t *testing.T) {
 			},
 		},
 		{
+			name: "Block_Apostrophe",
+			opts: blockOptions{
+				Block: true,
+			},
+
+			want: []lineGroupContent{
+				{lines: []string{
+					"foo = inputs'.foo {",
+					"bar = self'.bar;",
+					"};",
+				}},
+				{lines: []string{
+					"baz = 10'000;",
+				}},
+				{lines: []string{
+					"qux",
+				}},
+			},
+		},
+		{
 			name: "Block_IgnoresQuotesWithinQuotes",
 			opts: blockOptions{
 				Block: true,
@@ -2597,6 +2617,12 @@ func TestCodeScanner(t *testing.T) {
 			marker: "<!--",
 			lines:  []string{"a <!-- b", "c --> d"},
 			want:   []string{"cc......", ".....cc"},
+		},
+		{
+			name:   "ApostropheInWordOrNumber",
+			marker: "//",
+			lines:  []string{`don't // "`, `10'000 "a"`, `u8'a' b_'`},
+			want:   []string{"cccccc....", "cccccccqqq", "ccqqqcccc"},
 		},
 		{
 			name:   "MultibyteAndInvalidUTF8InStringSpanningLines",
