@@ -1581,6 +1581,121 @@ func TestLineSorting(t *testing.T) {
 			},
 		},
 		{
+			name: "TrailingCommas_RvalueRefLastElement",
+
+			in: []string{
+				"int&&,",
+				"float&&,",
+				"double&&",
+			},
+
+			want: []string{
+				"double&&,",
+				"float&&,",
+				"int&&",
+			},
+		},
+		{
+			name: "TrailingLogicalOps_AlreadySorted",
+
+			in: []string{
+				"apple &&",
+				"banana &&",
+				"zebra",
+			},
+
+			want: []string{
+				"apple &&",
+				"banana &&",
+				"zebra",
+			},
+			wantAlreadySorted: true,
+		},
+		{
+			name: "TrailingLogicalOps_AttachedCommentsAndBlankSentinel",
+
+			opts: withCommentMarker(blockOptions{StickyComments: true}, "//"),
+			in: []string{
+				"// Zebra condition",
+				"zebra &&",
+				"// Apple condition",
+				"apple &&",
+				"// Banana condition",
+				"banana",
+				"",
+				"// Insert above",
+			},
+
+			want: []string{
+				"// Apple condition",
+				"apple &&",
+				"// Banana condition",
+				"banana &&",
+				"// Zebra condition",
+				"zebra",
+				"",
+				"// Insert above",
+			},
+		},
+		{
+			name: "TrailingLogicalOps_DuplicatesKeepFirstComment",
+
+			opts: withCommentMarker(blockOptions{
+				StickyComments:   true,
+				RemoveDuplicates: DuplicateResolutionKeepFirstComment,
+			}, "//"),
+			in: []string{
+				"zebra &&",
+				"apple &&",
+				"// Second",
+				"zebra",
+			},
+
+			want: []string{
+				"apple &&",
+				"// Second",
+				"zebra",
+			},
+		},
+		{
+			name: "TrailingLogicalOps_DuplicatesMergeComments",
+
+			opts: withCommentMarker(blockOptions{
+				StickyComments:   true,
+				RemoveDuplicates: DuplicateResolutionMergeComments,
+			}, "//"),
+			in: []string{
+				"// C1",
+				"zebra &&",
+				"// C2",
+				"zebra",
+			},
+
+			want: []string{
+				"// C1",
+				"// C2",
+				"zebra",
+			},
+		},
+		{
+			name: "TrailingLogicalOps_SplitStringsNotMerged",
+
+			opts: blockOptions{Group: true},
+			in: []string{
+				`"mmm" &&`,
+				`"zzz"`,
+				`"111" &&`,
+				`"aaa"`,
+			},
+
+			want: []string{
+				`"111" &&`,
+				`"aaa"`,
+				`"mmm" &&`,
+				`"zzz"`,
+			},
+		},
+		{
 			name: "CommaSeparatedElementSpanningLines",
 
 			opts: blockOptions{
@@ -2624,6 +2739,207 @@ func TestCodeScanner(t *testing.T) {
 			}
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("scan mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestTrailingLogicalOperators(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts blockOptions
+		in   []string
+		want []string
+	}{
+		{name: "And", in: []string{"zebra &&", "apple &&", "banana"}, want: []string{"apple &&", "banana &&", "zebra"}},
+		{name: "Or", in: []string{"zebra ||", "apple ||", "banana"}, want: []string{"apple ||", "banana ||", "zebra"}},
+		{name: "TwoElements", in: []string{"zebra &&", "apple"}, want: []string{"apple &&", "zebra"}},
+		{name: "OrderDesc", opts: blockOptions{Order: OrderDesc}, in: []string{"apple &&", "banana &&", "zebra"}, want: []string{"zebra &&", "banana &&", "apple"}},
+		{name: "TrailingComments_Aligned", opts: withCommentMarker(blockOptions{}, "//"), in: []string{"zebra &&  // Z", "apple &&  // A", "banana    // B"}, want: []string{"apple &&  // A", "banana && // B", "zebra     // Z"}},
+		{name: "TrailingComments_SingleSpace", opts: withCommentMarker(blockOptions{}, "//"), in: []string{"zebra && // Z", "apple && // A", "banana // B"}, want: []string{"apple && // A", "banana && // B", "zebra    // Z"}},
+		{name: "TrailingComments_Tab", opts: withCommentMarker(blockOptions{}, "//"), in: []string{"zebra\t&&\t// Z", "apple\t&&\t// A", "banana\t// B"}, want: []string{"apple\t&&\t// A", "banana\t&&\t// B", "zebra\t\t// Z"}},
+		{name: "TrailingComments_LastStaysLast", opts: withCommentMarker(blockOptions{}, "//"), in: []string{"zebra &&  // Z", "apple &&  // A", "zz    // ZZ"}, want: []string{"apple &&  // A", "zebra &&  // Z", "zz    // ZZ"}},
+		{name: "Duplicates_PrefixCollision", opts: blockOptions{RemoveDuplicates: DuplicateResolutionTrue}, in: []string{"foo_bar &&", "foo &&", "foo"}, want: []string{"foo &&", "foo_bar"}},
+		{name: "Duplicates_ReduceToOne", opts: blockOptions{RemoveDuplicates: DuplicateResolutionTrue}, in: []string{"apple &&", "apple"}, want: []string{"apple"}},
+		{name: "Spacing_NoSpace", in: []string{"zebra&&", "apple&&", "banana"}, want: []string{"apple&&", "banana&&", "zebra"}},
+		{name: "Spacing_MultipleSpaces", in: []string{"zebra  &&", "apple  &&", "banana"}, want: []string{"apple  &&", "banana  &&", "zebra"}},
+		{name: "Spacing_Tab", in: []string{"zebra\t&&", "apple\t&&", "banana"}, want: []string{"apple\t&&", "banana\t&&", "zebra"}},
+		{name: "Spacing_MixedSpaces", in: []string{"zebra &&", "apple  &&", "banana"}, want: []string{"apple  &&", "banana &&", "zebra"}},
+		{name: "Spacing_MixedOr", in: []string{"zebra ||", "apple  ||", "banana"}, want: []string{"apple  ||", "banana ||", "zebra"}},
+		{name: "Spacing_MixedNoSpaceAndSpace", in: []string{"zebra&&", "apple &&", "banana"}, want: []string{"apple &&", "banana &&", "zebra"}},
+		{name: "Spacing_MixedTabAndSpace", in: []string{"zebra\t&&", "apple &&", "banana"}, want: []string{"apple &&", "banana &&", "zebra"}},
+		{name: "Spacing_MixedInlineComments", opts: withCommentMarker(blockOptions{}, "//"), in: []string{"zebra &&  // Z", "apple  && // A", "banana    // B"}, want: []string{"apple  && // A", "banana && // B", "zebra     // Z"}},
+		{name: "Spacing_MixedOrderDesc", opts: blockOptions{Order: OrderDesc}, in: []string{"apple &&", "banana  &&", "zebra"}, want: []string{"zebra &&", "banana  &&", "apple"}},
+		{name: "Fallback_MixedOperators", in: []string{"zebra &&", "apple ||", "banana"}, want: []string{"apple ||", "banana", "zebra &&"}},
+		{name: "Fallback_FinalOr", in: []string{"zebra &&", "apple &&", "banana ||"}, want: []string{"apple &&", "banana ||", "zebra &&"}},
+		{name: "Fallback_FinalComma", in: []string{"zebra &&", "apple &&", "banana,"}, want: []string{"apple &&", "banana,", "zebra &&"}},
+		{name: "Fallback_MissingIntermediate", in: []string{"zebra &&", "apple", "banana"}, want: []string{"apple", "banana", "zebra &&"}},
+		{name: "Fallback_AllTerminated", in: []string{"zebra &&", "apple &&", "banana &&"}, want: []string{"apple &&", "banana &&", "zebra &&"}},
+		{name: "Fallback_SingleElement", in: []string{"apple &&"}, want: []string{"apple &&"}},
+		{name: "Fallback_QuotedContent", in: []string{`"zebra &&"`, `"apple &&"`, `"banana"`}, want: []string{`"apple &&"`, `"banana"`, `"zebra &&"`}},
+		{name: "QuotedItemsInAndList", in: []string{`"zebra &&" &&`, `"apple &&" &&`, `"banana"`}, want: []string{`"apple &&" &&`, `"banana" &&`, `"zebra &&"`}},
+		{name: "Fallback_UnterminatedString", in: []string{`"zebra &&`, `"apple &&`, `"banana"`}, want: []string{`"apple &&`, `"banana"`, `"zebra &&`}},
+		{name: "Malformed_OrAnd", in: []string{"zebra ||&&", "apple ||&&", "banana"}, want: []string{"apple ||&&", "banana", "zebra ||&&"}},
+		{name: "Malformed_AndOr", in: []string{"zebra &&||", "apple &&||", "banana"}, want: []string{"apple &&||", "banana", "zebra &&||"}},
+		{name: "Malformed_PipeAnd", in: []string{"zebra |&&", "apple |&&", "banana"}, want: []string{"apple |&&", "banana", "zebra |&&"}},
+		{name: "Malformed_AmpOr", in: []string{"zebra &||", "apple &||", "banana"}, want: []string{"apple &||", "banana", "zebra &||"}},
+		{name: "Malformed_TripleAmp", in: []string{"zebra &&&", "apple &&&", "banana"}, want: []string{"apple &&&", "banana", "zebra &&&"}},
+		{name: "Malformed_TriplePipe", in: []string{"zebra |||", "apple |||", "banana"}, want: []string{"apple |||", "banana", "zebra |||"}},
+		{name: "Malformed_Final", in: []string{"zebra &&", "apple &&", "banana ||&&"}, want: []string{"apple &&", "banana ||&&", "zebra &&"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			initZerolog(t)
+			got, _ := block{lines: tc.in, metadata: defaultMetadataWith(tc.opts)}.sorted()
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("sorted() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestTrailingLogicalOpsIdempotence(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "MixedSpacing_DuplicatesWithPrefixAfterDedup",
+			in:   "// keep-sorted-test start\ndebug||\ndebug ||\ndebugMode\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\ndebug||\ndebugMode\n// keep-sorted-test end",
+		},
+		{
+			name: "MixedSpacing_DuplicatesWithPrefixAfterDedup_FourItems",
+			in:   "// keep-sorted-test start\ndebug||\ndebug ||\ndebugMode||\nzzz\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\ndebug||\ndebugMode||\nzzz\n// keep-sorted-test end",
+		},
+		{
+			name: "MixedSpacing_PrefixCounterexample",
+			in:   "// keep-sorted-test start\ndebug||\ndebugMode ||\nactive\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\nactive ||\ndebug||\ndebugMode\n// keep-sorted-test end",
+		},
+		{
+			name: "MixedSpacing_PrefixIdentVariants",
+			in:   "// keep-sorted-test start\nfoo||\nfooBar\t||\nenabled||\nenabledForUser  ||\na||\naa ||\nactive\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\na||\naa ||\nactive ||\nenabled||\nenabledForUser  ||\nfoo||\nfooBar\n// keep-sorted-test end",
+		},
+		{
+			name: "MixedSpacing_PrefixIdentOrderDesc",
+			in:   "// keep-sorted-test start order=desc\naa ||\na||\nz\n// keep-sorted-test end",
+			want: "// keep-sorted-test start order=desc\nz ||\naa ||\na\n// keep-sorted-test end",
+		},
+		{
+			name: "MixedSpacing_DuplicatesCollapsed",
+			in:   "// keep-sorted-test start\nfoo &&\nfoo  &&\nfoo\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\nfoo\n// keep-sorted-test end",
+		},
+		{
+			name: "MixedSpacing_DuplicatesKeptWhenDisabled",
+			in:   "// keep-sorted-test start remove_duplicates=no\nfoo &&\nfoo  &&\nfoo\n// keep-sorted-test end",
+			want: "// keep-sorted-test start remove_duplicates=no\nfoo &&\nfoo  &&\nfoo\n// keep-sorted-test end",
+		},
+		{
+			name: "MixedSpacing_DistinctOperands",
+			in:   "// keep-sorted-test start\nzebra &&\napple  &&\nbanana\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\napple  &&\nbanana &&\nzebra\n// keep-sorted-test end",
+		},
+		{
+			name: "MixedSpacing_TabAndSpaceDuplicateComments",
+			in:   "// keep-sorted-test start\nz && // A\nz\t&& // B\na\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\na &&\nz\t&& // B\nz    // A\n// keep-sorted-test end",
+		},
+		{
+			name: "TabAndDuplicateComments",
+			in:   "// keep-sorted-test start\nz\t&& // A\nz\t&& // B\na\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\na\t&&\nz\t&& // A\nz\t // B\n// keep-sorted-test end",
+		},
+		{
+			name: "TabOrDuplicateComments",
+			in:   "// keep-sorted-test start\nz\t|| // A\nz\t|| // B\na\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\na\t||\nz\t|| // A\nz\t // B\n// keep-sorted-test end",
+		},
+		{
+			name: "SpaceAndTabMixedDuplicateComments",
+			in:   "// keep-sorted-test start\nz \t&& // A\nz \t&& // B\na\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\na \t&&\nz \t&& // A\nz \t // B\n// keep-sorted-test end",
+		},
+		{
+			name: "TabAndDifferentCommentPadding",
+			in:   "// keep-sorted-test start\nz\t&&   // A\nz\t&& // B\na\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\na\t&&\nz\t&&   // A\nz\t // B\n// keep-sorted-test end",
+		},
+		{
+			name: "TabCommentPaddingInTail",
+			in:   "// keep-sorted-test start\nz\t&&\t// A\nz\t&&\t// B\na\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\na\t&&\nz\t&&\t// A\nz\t\t// B\n// keep-sorted-test end",
+		},
+		{
+			name: "TabCommentPadding_LastElementDuplicate",
+			in:   "// keep-sorted-test start prefix_order=z,a,\n!banana\t||\t// c3\nitem_10\t||  // c1\n!zebra\t||  // c1\n!banana\t// c3\n// keep-sorted-test end",
+			want: "// keep-sorted-test start prefix_order=z,a,\n!banana\t||\t// c3\n!zebra\t||  // c1\nitem_10\t  // c1\n// keep-sorted-test end",
+		},
+		{
+			name: "TabDuplicateComments_RemoveDuplicatesNo",
+			in:   "// keep-sorted-test start remove_duplicates=no\nz\t&& // A\nz\t&& // B\na\n// keep-sorted-test end",
+			want: "// keep-sorted-test start remove_duplicates=no\na\t&&\nz\t&& // A\nz\t // B\n// keep-sorted-test end",
+		},
+		{
+			name: "UnicodeWhitespaceDuplicateComments",
+			in:   "// keep-sorted-test start\nz\u00a0&& // A\nz\u00a0&& // B\na\n// keep-sorted-test end",
+			want: "// keep-sorted-test start\na\u00a0&&\nz\u00a0&& // A\nz    // B\n// keep-sorted-test end",
+		},
+		{
+			name: "BlockCommentBeforeAnd",
+			in:   "/* keep-sorted-test start */\nz + b &&\nz /* B */ &&\na\n/* keep-sorted-test end */",
+			want: "/* keep-sorted-test start */\na &&\nz /* B */ &&\nz + b\n/* keep-sorted-test end */",
+		},
+		{
+			name: "BlockCommentDupAnd",
+			in:   "/* keep-sorted-test start */\nz /* B */ &&\nz /* A */ &&\na\n/* keep-sorted-test end */",
+			want: "/* keep-sorted-test start */\na &&\nz /* A */ &&\nz /* B */\n/* keep-sorted-test end */",
+		},
+		{
+			name: "BlockCommentDupSameAnd",
+			in:   "/* keep-sorted-test start */\nz /* B */ &&\nz && /* B */\na\n/* keep-sorted-test end */",
+			want: "/* keep-sorted-test start */\na &&\nz /* B */\n/* keep-sorted-test end */",
+		},
+		{
+			name: "BlockCommentBeforeOr",
+			in:   "/* keep-sorted-test start */\nz + b ||\nz /* B */ ||\na\n/* keep-sorted-test end */",
+			want: "/* keep-sorted-test start */\na ||\nz + b ||\nz /* B */\n/* keep-sorted-test end */",
+		},
+		{
+			name: "BlockCommentAfterOp",
+			in:   "/* keep-sorted-test start */\nz + b && /* B */\nz && /* A */\na /* C */\n/* keep-sorted-test end */",
+			want: "/* keep-sorted-test start */\na && /* C */\nz && /* A */\nz + b    /* B */\n/* keep-sorted-test end */",
+		},
+		{
+			name: "BlockCommentMultiOperands",
+			in:   "/* keep-sorted-test start */\nz /* Z */ &&\ny /* Y */ &&\na /* A */\n/* keep-sorted-test end */",
+			want: "/* keep-sorted-test start */\na && /* A */\ny /* Y */ &&\nz /* Z */\n/* keep-sorted-test end */",
+		},
+		{
+			name: "BlockCommentDesc",
+			in:   "/* keep-sorted-test start order=desc */\nz + b &&\nz /* B */ &&\na\n/* keep-sorted-test end */",
+			want: "/* keep-sorted-test start order=desc */\nz + b &&\nz /* B */ &&\na\n/* keep-sorted-test end */",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			initZerolog(t)
+			fixer := New("keep-sorted-test", DefaultBlockOptions())
+			cur := tc.in
+			for pass := 1; pass <= 5; pass++ {
+				got, alreadyCorrect, warnings := fixer.Fix("test.txt", cur, nil)
+				if len(warnings) > 0 {
+					t.Fatalf("pass %d unexpected warnings: %v", pass, warnings)
+				}
+				if diff := cmp.Diff(tc.want, got); diff != "" {
+					t.Fatalf("pass %d mismatch (-want +got):\n%s", pass, diff)
+				}
+				if pass > 1 && !alreadyCorrect {
+					t.Fatalf("pass %d expected alreadyCorrect=true, got false", pass)
+				}
+				cur = got
 			}
 		})
 	}
