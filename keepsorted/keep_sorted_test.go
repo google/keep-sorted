@@ -1441,6 +1441,33 @@ func TestLineSorting(t *testing.T) {
 			},
 		},
 		{
+			name: "TrailingCommas_WhitespaceAfterFinalComma",
+
+			in: []string{
+				`"pear",`,
+				`"apple", `,
+			},
+
+			want: []string{
+				`"apple", `,
+				`"pear",`,
+			},
+		},
+		{
+			name: "TrailingCommas_TabAfterFinalComma",
+
+			opts: blockOptions{Order: OrderDesc},
+			in: []string{
+				"a,",
+				"z,\t",
+			},
+
+			want: []string{
+				"z,\t",
+				"a,",
+			},
+		},
+		{
 			name: "TrailingCommas_IndentedCommentOnLastElement",
 
 			opts: withCommentMarker(blockOptions{Group: true, StickyComments: true}, "#"),
