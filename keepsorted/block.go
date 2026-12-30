@@ -488,8 +488,13 @@ func handleTrailingComma(lgs []*lineGroup) (trimTrailingComma func([]*lineGroup)
 		}
 	}
 
-	if n := len(dataGroups); n > 1 && allHaveTrailingComma(dataGroups[0:n-1]) && !dataGroups[n-1].hasTrailingComma() {
+	if n := len(dataGroups); n > 1 && allHaveTrailingComma(dataGroups[0:n-1]) {
 		last := dataGroups[n-1]
+		// A comma followed by whitespace alone cannot be moved, but it
+		// still separates the element. Don't add a second one.
+		if line, _ := last.lastCodeLine(); strings.HasSuffix(line.code, ",") {
+			return func([]*lineGroup) {}
+		}
 		original := slices.Clone(last.lines)
 		last.addTrailingComma()
 
