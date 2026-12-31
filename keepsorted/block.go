@@ -490,6 +490,11 @@ func handleTrailingComma(lgs []*lineGroup) (trimTrailingComma func([]*lineGroup)
 
 	if n := len(dataGroups); n > 1 && allHaveTrailingComma(dataGroups[0:n-1]) && !dataGroups[n-1].hasTrailingComma() {
 		last := dataGroups[n-1]
+
+		for _, lg := range dataGroups[:n-1] {
+			lg.trimSpaceAfterTrailingComma()
+		}
+
 		original := slices.Clone(last.lines)
 		last.addTrailingComma()
 

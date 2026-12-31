@@ -630,11 +630,7 @@ func (lg *lineGroup) lastCodeLine() (last codeLine, ok bool) {
 }
 
 // hasTrailingComma reports whether the last code line of lg ends with a comma,
-// ignoring any trailing comment.
-//
-// A comma followed only by whitespace, like `a, `, doesn't count: removing the
-// comma from `a, ` and from `a ,` gives the same line, so the comma couldn't be
-// put back where it was.
+// ignoring any trailing whitespace or comments.
 func (lg *lineGroup) hasTrailingComma() bool {
 	last, _ := lg.lastCodeLine()
 	return last.hasTrailingComma()
@@ -643,7 +639,18 @@ func (lg *lineGroup) hasTrailingComma() bool {
 // hasTrailingComma reports whether c ends with a comma, as defined by
 // lineGroup.hasTrailingComma.
 func (c codeLine) hasTrailingComma() bool {
-	return strings.HasSuffix(c.code, ",") && (c.tail == "" || strings.TrimSpace(c.tail) != "")
+	return strings.HasSuffix(c.code, ",")
+}
+
+// trimSpaceAfterTrailingComma removes trailing whitespace after a comma
+// unless a trailing comment is present.
+func (lg *lineGroup) trimSpaceAfterTrailingComma() {
+	last, _ := lg.lastCodeLine()
+
+	if last.tail != "" && strings.TrimSpace(last.tail) == "" {
+		lg.access = accessRecorder{}
+		lg.lines[last.index] = last.code
+	}
 }
 
 // addTrailingComma adds a comma after the code on the last code line of lg,
