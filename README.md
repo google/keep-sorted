@@ -256,6 +256,13 @@ allows for sorting data such as Go structs and JSON objects.
 > ```
 > ````
 
+> Use the `quotes` option to replace the list of string delimiters recognized
+> by block scanning. For example, Nix users can use
+> `quotes=["\"","''"]` to recognize double quotes and Nix's indented-string
+> delimiter without treating a single apostrophe in an identifier as a quote.
+> The default recognizes single, double and backtick quotes and their triple
+> forms. The same option can be set in `-default-options`.
+
 > Note: angle brackets (`<` and `>`) are not supported by block mode due to
 > being used for mathematical expressions in an unbalanced format.
 

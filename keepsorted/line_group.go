@@ -268,7 +268,7 @@ func mergeSplitStrings(groups []*lineGroup) []*lineGroup {
 		}
 		// If lg ends with only a string and the next group starts with one,
 		// they're parts of one string split over lines, so the element goes on.
-		if i+1 < len(groups) && !last.unterminated && isOnlyString(last.code) {
+		if i+1 < len(groups) && !last.unterminated && isOnlyString(last.code, lg.opts.Quotes) {
 			if next := groups[i+1]; len(next.comment) == 0 && next.startsWithString() {
 				continue
 			}
@@ -317,15 +317,15 @@ func (lg *lineGroup) startsWithString() bool {
 	if len(lg.lines) == 0 {
 		return false
 	}
-	q := findQuote(strings.TrimLeftFunc(lg.lines[0], unicode.IsSpace), 0)
+	q := findQuote(strings.TrimLeftFunc(lg.lines[0], unicode.IsSpace), 0, lg.opts.Quotes)
 	return q == `"` || q == "'"
 }
 
 // isOnlyString reports whether code, apart from leading whitespace, is only a
 // plain quoted string.
-func isOnlyString(code string) bool {
+func isOnlyString(code string, quotes []string) bool {
 	s := strings.TrimLeftFunc(code, unicode.IsSpace)
-	if q := findQuote(s, 0); q != `"` && q != "'" {
+	if q := findQuote(s, 0, quotes); q != `"` && q != "'" {
 		return false
 	}
 	// The first unescaped closing quote must be the last character.
@@ -431,7 +431,7 @@ var (
 		{'[', ']'},
 		{'(', ')'},
 	}
-	quotes = []string{
+	defaultQuotes = []string{
 		`"""`, `'''`, "```",
 		`"`, `'`, "`",
 	}
@@ -475,7 +475,7 @@ func (cb *codeBlock) expectsContinuation() bool {
 func (cb *codeBlock) append(s string, opts blockOptions) {
 	if cb.braceCounts == nil {
 		cb.braceCounts = make(map[rune]int)
-		cb.scanner = newCodeScanner(opts.commentMarker)
+		cb.scanner = newCodeScanner(opts.commentMarker, opts.Quotes)
 	}
 
 	cb.scanner.scan(s, func(_ int, r rune, quoted bool) {
@@ -498,6 +498,7 @@ func (cb *codeBlock) append(s string, opts blockOptions) {
 // block comments that span lines.
 type codeScanner struct {
 	marker string
+	quotes []string
 	// closer ends a block comment started by marker, or is empty if marker starts
 	// a comment that runs to the end of the line.
 	closer         string
@@ -505,8 +506,8 @@ type codeScanner struct {
 	inBlockComment bool
 }
 
-func newCodeScanner(commentMarker string) codeScanner {
-	return codeScanner{marker: commentMarker, closer: closingCommentMarkers[commentMarker]}
+func newCodeScanner(commentMarker string, quotes []string) codeScanner {
+	return codeScanner{marker: commentMarker, closer: closingCommentMarkers[commentMarker], quotes: quotes}
 }
 
 // scan calls f with each rune r of line that isn't part of a comment, and the
@@ -536,10 +537,11 @@ func (cs *codeScanner) scan(line string, f func(i int, r rune, quoted bool)) {
 			i += len(cs.marker)
 			continue
 		}
-		if q := findQuote(line, i); q != "" && (cs.expectedQuote == "" || q == cs.expectedQuote) {
-			// q opens or closes a quoted string. Quotes are ASCII.
-			for k := range len(q) {
-				f(i+k, rune(q[k]), true)
+		q := findQuote(line, i, cs.quotes)
+		if q != "" && (cs.expectedQuote == "" || q == cs.expectedQuote) {
+			// q opens or closes a quoted string.
+			for k, r := range q {
+				f(i+k, r, true)
 			}
 			if cs.expectedQuote == "" {
 				cs.expectedQuote = q
@@ -557,9 +559,13 @@ func (cs *codeScanner) scan(line string, f func(i int, r rune, quoted bool)) {
 
 // findQuote looks for one of the quotes in s at position i, returning which
 // quote was found if one was found.
-func findQuote(s string, i int) string {
+func findQuote(s string, i int, quotes []string) string {
+	if quotes == nil {
+		quotes = defaultQuotes
+	}
+	var found string
 	for _, q := range quotes {
-		if len(s[i:]) < len(q) {
+		if len(q) <= len(found) || len(s[i:]) < len(q) {
 			continue
 		}
 		if len(q) == 1 && isEscaped(s, i) {
@@ -567,10 +573,10 @@ func findQuote(s string, i int) string {
 			continue
 		}
 		if s[i:i+len(q)] == q {
-			return q
+			found = q
 		}
 	}
-	return ""
+	return found
 }
 
 // isEscaped reports whether the byte at index i in s is escaped by an odd
@@ -609,7 +615,7 @@ type codeLine struct {
 // `/* x */` in `FOO /* x */,`, is part of the code. Quoted strings and block
 // comments can span multiple lines.
 func (lg *lineGroup) lastCodeLine() (last codeLine, ok bool) {
-	cs := newCodeScanner(lg.opts.commentMarker)
+	cs := newCodeScanner(lg.opts.commentMarker, lg.opts.Quotes)
 	for n, line := range lg.lines {
 		// The code ends after the last rune of code that isn't whitespace, so a
 		// block comment between it and a trailing comment is part of the tail.

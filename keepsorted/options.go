@@ -82,7 +82,7 @@ func DefaultBlockOptions() BlockOptions {
 }
 
 func ParseBlockOptions(options string) (BlockOptions, error) {
-	opts, warns := parseBlockOptions( /*commentMarker=*/ "", options, blockOptions{})
+	opts, warns := parseBlockOptions( /*commentMarker=*/ "", options, blockOptions{AllowYAMLLists: true})
 	if err := errors.Join(warns...); err != nil {
 		return BlockOptions{}, err
 	}
@@ -118,6 +118,8 @@ type blockOptions struct {
 	GroupPrefixes map[string]bool `key:"group_prefixes"`
 	// Block opts us into a more complicated algorithm to try and understand blocks of code.
 	Block bool
+	// Quotes lists the string delimiters recognized by block scanning.
+	Quotes []string `key:"quotes"`
 	// StickyComments tells us to attach comments to the line immediately below them while sorting.
 	StickyComments bool `key:"sticky_comments"`
 	// StickyPrefixes tells us about other types of lines that should behave as sticky comments.
@@ -174,6 +176,7 @@ var (
 	defaultOptions = blockOptions{
 		AllowYAMLLists:   true,
 		Group:            true,
+		Quotes:           defaultQuotes,
 		StickyComments:   true,
 		StickyPrefixes:   nil, // Populated from the start directive's comment marker (see setCommentMarker).
 		Order:            OrderAsc,

@@ -87,3 +87,10 @@ Wrapped trailing comment on the last element
         // wrapped.
   "b"
   // keep-sorted-test end
+
+Trailing comments after names with an apostrophe
+  # keep-sorted-test start quotes=["\"","''"]
+  inputs', # The outputs of its inputs
+  lib,
+  self'  # The outputs of this flake
+  # keep-sorted-test end
