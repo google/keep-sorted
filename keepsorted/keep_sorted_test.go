@@ -2335,7 +2335,8 @@ func TestLineGrouping(t *testing.T) {
 		{
 			name: "Block_Apostrophe",
 			opts: blockOptions{
-				Block: true,
+				Block:  true,
+				Quotes: []string{`"`},
 			},
 
 			want: []lineGroupContent{
@@ -2591,6 +2592,26 @@ func TestLineGrouping(t *testing.T) {
 	}
 }
 
+func TestConfiguredQuotes(t *testing.T) {
+	opts, err := ParseBlockOptions(`quotes=["\"","''"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := newCodeScanner("#", opts.opts.Quotes)
+	cs.scan(`inputs' = "value"; ''text'' # comment`, func(_ int, _ rune, _ bool) {})
+	if cs.expectedQuote != "" {
+		t.Fatalf("unexpected open quote %q", cs.expectedQuote)
+	}
+	cs.scan(`''multiline`, func(_ int, _ rune, _ bool) {})
+	if cs.expectedQuote != "''" {
+		t.Fatalf("expected Nix delimiter, got %q (quotes %q)", cs.expectedQuote, opts.opts.Quotes)
+	}
+	cs.scan(`end''`, func(_ int, _ rune, _ bool) {})
+	if cs.expectedQuote != "" {
+		t.Fatalf("quote not closed: %q", cs.expectedQuote)
+	}
+}
+
 func TestCodeScanner(t *testing.T) {
 	// Each want string has one character for each byte of the line: 'c' for
 	// code, 'q' for a quoted string, and '.' for a comment.
@@ -2619,12 +2640,6 @@ func TestCodeScanner(t *testing.T) {
 			want:   []string{"cc......", ".....cc"},
 		},
 		{
-			name:   "ApostropheInWordOrNumber",
-			marker: "//",
-			lines:  []string{`don't // "`, `10'000 "a"`, `u8'a' b_'`},
-			want:   []string{"cccccc....", "cccccccqqq", "ccqqqcccc"},
-		},
-		{
 			name:   "MultibyteAndInvalidUTF8InStringSpanningLines",
 			marker: "#",
 			lines:  []string{"ą'x", "\xff' # z"},
@@ -2632,7 +2647,7 @@ func TestCodeScanner(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cs := newCodeScanner(tc.marker)
+			cs := newCodeScanner(tc.marker, nil)
 			var got []string
 			for _, line := range tc.lines {
 				mask := []byte(strings.Repeat(".", len(line)))

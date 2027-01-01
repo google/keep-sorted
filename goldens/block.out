@@ -159,7 +159,7 @@ some_build_rule(
 // keep-sorted-test end
 
 # Nix style code with apostrophes in names
-# keep-sorted-test start block=yes
+# keep-sorted-test start block=yes quotes=["\"","''"]
 default = pkgs.hello;
 fmt = inputs'.treefmt.lib.mkWrapper {
   package = self'.packages.treefmt;
